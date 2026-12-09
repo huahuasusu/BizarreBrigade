@@ -1,0 +1,225 @@
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+using BizarreBrigade.Core;
+using BizarreBrigade.Gameplay;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace BizarreBrigade.Tests.PlayMode
+{
+    public class GameplayIntegrationTests
+    {
+        [UnityTest]
+        public IEnumerator TC07_EnemyPoolStress_500SpawnAndClear_ZeroUnexpectedErrors()
+        {
+            var root = new GameObject("TestRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+
+            var shop = new ShopLogic(0);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr);
+
+            for (int round = 0; round < 2; round++)
+            {
+                for (int i = 0; i < 250; i++)
+                {
+                    enemyMgr.TrySpawnAroundPlayer(immediate: true);
+                }
+                Assert.AreEqual(EnemyManager.MaxActiveEnemies, enemyMgr.ActiveCount);
+                yield return null;
+                enemyMgr.Tick(0.016f);
+                enemyMgr.ClearAll(dropLoot: false);
+                Assert.AreEqual(0, enemyMgr.ActiveCount);
+            }
+
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void TC10_SaveManager_CorruptedJson_SafelyFallsBackToDefaults()
+        {
+            string tempPath = Path.Combine(Path.GetTempPath(), $"bb_test_save_{System.Guid.NewGuid():N}.json");
+            try
+            {
+                File.WriteAllText(tempPath, "{ \"version\": 1, \"bestScore\": 9999 "); // broken JSON
+                LogAssert.Expect(LogType.Warning, new Regex("Corrupted save file"));
+                PlayerSaveData data = SaveManager.Load(tempPath);
+
+                Assert.NotNull(data);
+                Assert.AreEqual(SaveManager.CurrentVersion, data.version);
+                Assert.AreEqual(0, data.bestScore);
+            }
+            finally
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+        }
+
+        [Test]
+        public void CharacterTrait_DaiDai_LocksMoveSpeedZero_AndFullMapPickup()
+        {
+            var go = new GameObject("TestDaiDai");
+            var player = go.AddComponent<PlayerController>();
+            player.ApplyCharacter(CharacterId.DaiDai);
+            player.Stats.AddModifier(new StatModifier(StatType.MoveSpeed, ModifierType.Flat, 5f));
+
+            Assert.AreEqual(0f, player.Stats.Get(StatType.MoveSpeed), 0.0001f);
+            Assert.GreaterOrEqual(player.Stats.Get(StatType.PickupRange), 999f);
+
+            Object.DestroyImmediate(go);
+        }
+
+        [UnityTest]
+        public IEnumerator TC14_CompanionSynergyAndCombatTick_ActivatesBuffsWithZeroErrors()
+        {
+            var root = new GameObject("TestSynergyRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(50);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+
+            player.ApplyCharacter(CharacterId.CardKing);
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            compMgr.SpawnStarterCompanion("comp_bull");
+            enemyMgr.TrySpawnAroundPlayer(hp: 30, speed: 2f, contactDmg: 3f, immediate: true);
+
+            Assert.IsTrue(compMgr.ActiveSynergies.ContainsKey(SynergyTag.Primitive));
+            Assert.AreEqual(2, compMgr.ActiveSynergies[SynergyTag.Primitive].Count);
+            Assert.AreEqual(1, compMgr.ActiveSynergies[SynergyTag.Blade].ActiveTier);
+            Assert.GreaterOrEqual(player.Stats.Get(StatType.BrigadeAttackSpeed), 0.15f);
+            Assert.GreaterOrEqual(player.Stats.Get(StatType.BrigadeMeleeDmg), 5f);
+
+            yield return null;
+            compMgr.Tick(0.016f);
+            enemyMgr.Tick(0.016f);
+            projMgr.Tick(0.016f);
+
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TC15_ShopPurchaseAndBlackMarketFlow_ExecutesWithoutErrors()
+        {
+            var root = new GameObject("TestShopFlowRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(initialGold: 100, initialDiamonds: 5);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter(CharacterId.AGong);
+
+            shop.OnNewWaveShopOpened(idx => compMgr.GenerateRandomOffer(idx, isBlackMarket: idx == 1), isBlackMarket: true);
+            ShopOffer normalOffer = shop.GetSlot(0);
+            ShopOffer bmOffer = shop.GetSlot(1);
+
+            Assert.NotNull(normalOffer);
+            Assert.NotNull(bmOffer);
+
+            int maxComp = player.Stats.GetInt(StatType.MaxCompanions);
+            var r0 = shop.TryPurchase(0, player.Stats.Get(StatType.ShopDiscount), compMgr.Companions.Count, maxComp,
+                player.CurrentHP, player.Stats.GetInt(StatType.MaxHP), out int hpCost0, out int maxHpCost0, currentWave: 1);
+            Assert.AreEqual(ShopPurchaseResult.Success, r0);
+            Assert.AreEqual(0, hpCost0);
+            Assert.AreEqual(0, maxHpCost0);
+            compMgr.ApplyPurchasedOffer(normalOffer);
+
+            yield return null;
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TC16_SpriteHitFlash_BindsAndUpdatesPropertyBlockOnHit()
+        {
+            var root = new GameObject("TestShaderRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr);
+            enemyMgr.TrySpawnAroundPlayer(hp: 100, speed: 2f, contactDmg: 3f, immediate: true);
+
+            EnemyAgent enemy = enemyMgr.ActiveEnemies[0];
+            SpriteRenderer sr = enemy.GetComponent<SpriteRenderer>();
+            Assert.NotNull(sr);
+            Assert.NotNull(sr.sharedMaterial);
+            Assert.AreEqual("BizarreBrigade/SpriteHitFlash", sr.sharedMaterial.shader.name);
+
+            enemy.TakeDamage(5);
+            var mpb = new MaterialPropertyBlock();
+            sr.GetPropertyBlock(mpb);
+            Assert.AreEqual(1.0f, mpb.GetFloat("_FlashAmount"), 0.001f);
+
+            yield return null;
+            enemy.TickVisual(0.04f);
+            sr.GetPropertyBlock(mpb);
+            Assert.AreEqual(0.5f, mpb.GetFloat("_FlashAmount"), 0.05f);
+
+            enemy.TickVisual(0.05f);
+            sr.GetPropertyBlock(mpb);
+            Assert.AreEqual(0.0f, mpb.GetFloat("_FlashAmount"), 0.001f);
+
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TC17_EnemyManager_250EnemiesTickFrameBudget_Under16ms()
+        {
+            var root = new GameObject("TestPerfRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr);
+            for (int i = 0; i < EnemyManager.MaxActiveEnemies; i++)
+            {
+                enemyMgr.TrySpawnAroundPlayer(hp: 100, speed: 2f, contactDmg: 0f, immediate: true);
+            }
+            Assert.AreEqual(EnemyManager.MaxActiveEnemies, enemyMgr.ActiveCount);
+            yield return null;
+
+            var sw = Stopwatch.StartNew();
+            const int frames = 60;
+            for (int f = 0; f < frames; f++)
+            {
+                enemyMgr.Tick(0.016f);
+            }
+            sw.Stop();
+
+            double avgMs = sw.Elapsed.TotalMilliseconds / frames;
+            Assert.Less(avgMs, 16.0, $"250-enemy logic Tick exceeded 16ms budget: {avgMs:F3}ms");
+
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+    }
+}

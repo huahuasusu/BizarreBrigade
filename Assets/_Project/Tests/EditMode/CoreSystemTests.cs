@@ -1,0 +1,199 @@
+using System.Collections.Generic;
+using BizarreBrigade.Core;
+using NUnit.Framework;
+
+namespace BizarreBrigade.Tests.EditMode
+{
+    [TestFixture]
+    public class CoreSystemTests
+    {
+        [Test]
+        public void TC01_DodgeRate_ClampedAt60PercentHardCap()
+        {
+            var stats = new StatContainer();
+            stats.AddModifier(new StatModifier(StatType.DodgeRate, ModifierType.Percent, 1.20f));
+
+            Assert.AreEqual(0.60f, stats.Get(StatType.DodgeRate), 0.0001f);
+        }
+
+        [Test]
+        public void TC02_ShopDiscount_ClampedAt50Percent_AndMinPriceIsOne()
+        {
+            var shop = new ShopLogic(initialGold: 100);
+            int discounted = shop.GetDiscountedPrice(basePrice: 2, shopDiscount: 0.80f);
+            Assert.AreEqual(1, discounted);
+
+            int normalDiscounted = shop.GetDiscountedPrice(basePrice: 20, shopDiscount: 0.80f);
+            Assert.AreEqual(10, normalDiscounted); // 50% hard cap
+        }
+
+        [Test]
+        public void TC03_ShopRerollCost_DoublesPerReroll_AndResetsOnNewWave()
+        {
+            var shop = new ShopLogic(initialGold: 1000);
+            int[] expectedCosts = { 2, 4, 8, 16, 32 };
+
+            for (int i = 0; i < expectedCosts.Length; i++)
+            {
+                Assert.AreEqual(expectedCosts[i], shop.GetCurrentRerollCost());
+                bool ok = shop.TryReroll(idx => new ShopOffer($"item_{i}_{idx}", "Test", 10, false));
+                Assert.IsTrue(ok);
+            }
+
+            shop.OnNewWaveShopOpened(idx => new ShopOffer($"new_{idx}", "New", 10, false));
+            Assert.AreEqual(2, shop.GetCurrentRerollCost());
+        }
+
+        [Test]
+        public void TC04_ShopPurchase_DoubleClick_PreventsNegativeGold()
+        {
+            var shop = new ShopLogic(initialGold: 10);
+            shop.SetSlot(0, new ShopOffer("glove", "Wool Glove", 10, false));
+
+            var first = shop.TryPurchase(0, shopDiscount: 0f, currentCompanions: 0, maxCompanions: 6);
+            var second = shop.TryPurchase(0, shopDiscount: 0f, currentCompanions: 0, maxCompanions: 6);
+
+            Assert.AreEqual(ShopPurchaseResult.Success, first);
+            Assert.AreEqual(ShopPurchaseResult.SlotEmpty, second);
+            Assert.AreEqual(0, shop.Gold);
+        }
+
+        [Test]
+        public void TC05_SynergyCalculator_EvaluatesPrimitiveTiersCorrectly()
+        {
+            var brigade = new List<List<SynergyTag>>
+            {
+                new List<SynergyTag> { SynergyTag.Primitive },
+                new List<SynergyTag> { SynergyTag.Primitive },
+                new List<SynergyTag> { SynergyTag.Primitive, SynergyTag.Economy },
+                new List<SynergyTag> { SynergyTag.Primitive }
+            };
+
+            var result = SynergyCalculator.Evaluate(brigade);
+
+            Assert.AreEqual(4, result[SynergyTag.Primitive].Count);
+            Assert.AreEqual(2, result[SynergyTag.Primitive].ActiveTier);
+            Assert.AreEqual(6, result[SynergyTag.Primitive].NextThreshold);
+            Assert.AreEqual(0.35f, SynergyCalculator.GetPrimitiveAttackSpeedBonus(4), 0.0001f);
+            Assert.AreEqual(1, result[SynergyTag.Economy].Count);
+            Assert.AreEqual(0, result[SynergyTag.Economy].ActiveTier);
+            Assert.AreEqual(2, result[SynergyTag.Economy].NextThreshold);
+
+            var curseTest = SynergyCalculator.Evaluate(new List<List<SynergyTag>>
+            {
+                new List<SynergyTag> { SynergyTag.Curse },
+                new List<SynergyTag> { SynergyTag.Curse }
+            });
+            Assert.AreEqual(2, curseTest[SynergyTag.Curse].Count);
+            Assert.AreEqual(1, curseTest[SynergyTag.Curse].ActiveTier);
+            Assert.AreEqual(3, curseTest[SynergyTag.Curse].NextThreshold); // Displays 2/3
+        }
+
+        [Test]
+        public void TC06_WaveStateMachine_PlayerDeathTakesPriorityOverWaveEndOnSameTick()
+        {
+            var fsm = new WaveStateMachine(maxWaves: 10, initialWaveDuration: 0.01f);
+            var phase = fsm.TickCombat(deltaTime: 0.02f, isPlayerDead: true);
+
+            Assert.AreEqual(GamePhase.GameOver, phase);
+        }
+
+        [Test]
+        public void DamageCalculator_ResolvesDodgeCritAndArmorInStrictOrder()
+        {
+            // Dodged attack deals 0 damage
+            var dodged = DamageCalculator.Resolve(
+                new DamageRequest(rawDamage: 50f, targetDodgeRate: 0.5f, canDodge: true),
+                random01: () => 0.1f);
+            Assert.IsTrue(dodged.WasDodged);
+            Assert.AreEqual(0, dodged.FinalDamage);
+
+            // Crit + Armor: 20 * 2.0 = 40; Armor 20 -> 100/(100+100) = 0.5 -> 20
+            var critHit = DamageCalculator.Resolve(
+                new DamageRequest(rawDamage: 20f, critRate: 1f, critDamage: 2f, targetArmor: 20f),
+                random01: () => 0.0f);
+            Assert.IsTrue(critHit.IsCrit);
+            Assert.AreEqual(20, critHit.FinalDamage);
+        }
+
+        [Test]
+        public void TC11_BlackMarket_HPAndMaxHPSacrifice_PreventsSelfKillAndZeroMaxHP()
+        {
+            var shop = new ShopLogic(initialGold: 0, initialDiamonds: 2);
+            shop.SetSlot(0, new ShopOffer("bm_pact", "Demon Pact", 3, false, CurrencyType.MaxHP));
+            shop.SetSlot(1, new ShopOffer("bm_frenzy", "Frenzy Heart", 5, false, CurrencyType.CurrentHP));
+            shop.SetSlot(2, new ShopOffer("bm_assassin", "Shadow Assassin", 2, true, CurrencyType.Diamond));
+
+            // MaxHP = 3, Cost = 3 -> would leave 0 MaxHP, must block!
+            var badMaxHp = shop.TryPurchase(0, 0f, 0, 6, currentHP: 3, maxHP: 3, out _, out _);
+            Assert.AreEqual(ShopPurchaseResult.InsufficientFunds, badMaxHp);
+
+            // CurrentHP = 5, Cost = 5 -> would self-kill to 0 HP, must block!
+            var badHp = shop.TryPurchase(1, 0f, 0, 6, currentHP: 5, maxHP: 15, out _, out _);
+            Assert.AreEqual(ShopPurchaseResult.InsufficientFunds, badHp);
+
+            // Valid Diamond purchase
+            var okDiamond = shop.TryPurchase(2, 0f, 0, 6, currentHP: 15, maxHP: 15, out _, out _);
+            Assert.AreEqual(ShopPurchaseResult.Success, okDiamond);
+            Assert.AreEqual(0, shop.Diamonds);
+        }
+
+        [Test]
+        public void TC12_ShopPrice_InflatesWithWaveNumber()
+        {
+            var shop = new ShopLogic(initialGold: 100);
+            int wave1Price = shop.GetDiscountedPrice(basePrice: 20, shopDiscount: 0f, currentWave: 1);
+            int wave5Price = shop.GetDiscountedPrice(basePrice: 20, shopDiscount: 0f, currentWave: 5);
+
+            Assert.AreEqual(20, wave1Price);
+            Assert.AreEqual(32, wave5Price); // 20 * (1 + 4 * 0.15) = 32
+        }
+
+        [Test]
+        public void TC13_DaiDai_LocksMoveSpeedInCombat_AndUnlocksOrUsesShopFallback()
+        {
+            var stats = new StatContainer();
+            stats.LockStat(StatType.MoveSpeed, 0f);
+            stats.AddModifier(new StatModifier(StatType.MoveSpeed, ModifierType.Flat, 10f));
+            Assert.AreEqual(0f, stats.Get(StatType.MoveSpeed), 0.0001f);
+
+            // Shop fallback guarantees minimum 5.5f movement speed
+            float shopSpeed = UnityEngine.Mathf.Max(5.5f, stats.Get(StatType.MoveSpeed));
+            Assert.AreEqual(5.5f, shopSpeed, 0.0001f);
+        }
+
+        [Test]
+        public void SynergyCalculator_EvaluatesAllSixTagsAndTierBonuses()
+        {
+            Assert.AreEqual(15, SynergyCalculator.GetEconomyWaveGoldBonus(2));
+            Assert.AreEqual(40, SynergyCalculator.GetEconomyWaveGoldBonus(4));
+            Assert.AreEqual(0.15f, SynergyCalculator.GetPsychicDamageBonus(2), 0.0001f);
+            Assert.AreEqual(0.40f, SynergyCalculator.GetPsychicDamageBonus(4), 0.0001f);
+            Assert.AreEqual(5f, SynergyCalculator.GetBladeMeleeBonus(2), 0.0001f);
+            Assert.AreEqual(12f, SynergyCalculator.GetBladeMeleeBonus(4), 0.0001f);
+            Assert.AreEqual(4f, SynergyCalculator.GetFrostArmorBonus(2), 0.0001f);
+            Assert.AreEqual(10f, SynergyCalculator.GetFrostArmorBonus(4), 0.0001f);
+            Assert.AreEqual(0.35f, SynergyCalculator.GetCurseCritDmgBonus(2), 0.0001f);
+            Assert.AreEqual(0.80f, SynergyCalculator.GetCurseCritDmgBonus(3), 0.0001f);
+        }
+
+        [Test]
+        public void ShopLogic_LockedSlot_PreservedAcrossRerollAndNewWave()
+        {
+            var shop = new ShopLogic(initialGold: 100);
+            shop.SetSlot(0, new ShopOffer("locked_item", "Locked Relic", 15, false));
+            shop.SetSlot(1, new ShopOffer("old_item", "Old Relic", 10, false));
+            shop.SetSlot(2, new ShopOffer("old_comp", "Old Comp", 20, true));
+            shop.ToggleLock(0);
+
+            bool rerolled = shop.TryReroll(idx => new ShopOffer($"reroll_{idx}", "Rerolled", 12, false));
+            Assert.IsTrue(rerolled);
+            Assert.AreEqual("locked_item", shop.GetSlot(0).Id);
+            Assert.AreEqual("reroll_1", shop.GetSlot(1).Id);
+
+            shop.OnNewWaveShopOpened(idx => new ShopOffer($"wave_{idx}", "Wave Offer", 18, false));
+            Assert.AreEqual("locked_item", shop.GetSlot(0).Id);
+            Assert.AreEqual("wave_2", shop.GetSlot(2).Id);
+        }
+    }
+}

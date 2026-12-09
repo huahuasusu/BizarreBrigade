@@ -1,0 +1,19 @@
+{
+  "name": "BizarreBrigade.Editor",
+  "rootNamespace": "BizarreBrigade.Editor",
+  "references": [
+    "BizarreBrigade.Core",
+    "BizarreBrigade.Gameplay"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
