@@ -91,6 +91,8 @@ namespace BizarreBrigade.Gameplay
         public float BumpActiveTimer { get; set; }
         public bool IsParryAssisting { get; set; }
         public EnemyAgent ParryTarget { get; set; }
+        public float ParryAssistSpeed { get; set; }
+        public float ParryAssistElapsed { get; set; }
         public float LaunchEffectTimer { get; set; }
         public float LaunchAngleDeg { get; set; }
         public Vector3 WorldWanderTarget { get; set; }
@@ -696,7 +698,9 @@ namespace BizarreBrigade.Gameplay
                     Vector3 flyDir = toTarget.sqrMagnitude > 0.001f ? toTarget.normalized : comp.Velocity.normalized;
                     if (flyDir.sqrMagnitude <= 0.001f) flyDir = Vector3.right;
 
-                    comp.Velocity = flyDir * 22f;
+                    float spd = comp.ParryAssistSpeed > 0.1f ? comp.ParryAssistSpeed : 22f;
+                    comp.Velocity = flyDir * spd;
+                    comp.ParryAssistElapsed += dt;
                     Vector3 nextPos = ArenaBounds.ClampPlayable(curPos + comp.Velocity * dt);
                     comp.ViewObject.transform.position = nextPos;
                     comp.ViewObject.transform.localScale = Vector3.one * (1.42f * comp.BaseScaleFactor);
@@ -714,8 +718,8 @@ namespace BizarreBrigade.Gameplay
                             0.20f);
                     }
 
-                    float impactDist = comp.ParryTarget.Radius + 0.62f;
-                    if ((targetPos - nextPos).sqrMagnitude <= impactDist * impactDist)
+                    float impactDist = comp.ParryTarget.Radius + 0.60f;
+                    if (comp.ParryAssistElapsed >= PlayerController.ParrySyncDuration || (targetPos - nextPos).sqrMagnitude <= impactDist * impactDist)
                     {
                         EnemyAgent hitTarget = comp.ParryTarget;
                         // Companion cleanly bounces off target surface instead of passing straight through
@@ -727,6 +731,8 @@ namespace BizarreBrigade.Gameplay
                         comp.Velocity = normal * 11.5f + perp * 4.5f;
                         comp.IsParryAssisting = false;
                         comp.ParryTarget = null;
+                        comp.ParryAssistSpeed = 0f;
+                        comp.ParryAssistElapsed = 0f;
                         comp.BumpActiveTimer = 0.28f;
                         comp.LaunchEffectTimer = 0f;
                         comp.BumpHitEnemies.Add(hitTarget.GetInstanceID());
@@ -1330,9 +1336,16 @@ namespace BizarreBrigade.Gameplay
 
                 Vector3 curPos = comp.ViewObject.transform.position;
                 Vector3 toTarget = targetPos - curPos;
-                Vector3 dir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : Vector3.right;
+                float distToTarget = toTarget.magnitude;
+                Vector3 dir = distToTarget > 0.01f ? toTarget / distToTarget : Vector3.right;
 
-                comp.Velocity = dir * 22f;
+                // Speed matched to ParrySyncDuration so companions arrive simultaneously with the player
+                float travelDist = Mathf.Max(0.15f, distToTarget - (parriedTarget.Radius + 0.56f));
+                float syncSpeed = Mathf.Clamp(travelDist / PlayerController.ParrySyncDuration, 3f, 80f);
+
+                comp.ParryAssistSpeed = syncSpeed;
+                comp.ParryAssistElapsed = 0f;
+                comp.Velocity = dir * syncSpeed;
                 comp.IsParryAssisting = true;
                 comp.ParryTarget = parriedTarget;
                 comp.BumpActiveTimer = 1.25f;

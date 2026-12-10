@@ -611,6 +611,8 @@ namespace BizarreBrigade.Tests.PlayMode
                 enemyMgr.Tick(eDt);
             }
             Assert.IsFalse(clock.IsParrySlowActive);
+            Assert.IsFalse(compMgr.Companions[0].IsParryAssisting); // Assisting companion collided & bounced cleanly at the same time
+            Assert.Less(compMgr.Companions[0].Velocity.x, 0f);
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
 

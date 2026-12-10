@@ -56,9 +56,13 @@ namespace BizarreBrigade.Gameplay
         public event Action<Vector3> OnExtremeEvasionTriggered;
         public event Action<Color, float> OnScreenFlashRequested;
 
+        public const float ParrySyncDuration = 0.14f;
+
         private enum ParrySeqStage { None, RamTarget }
         private ParrySeqStage _parrySeqStage;
         private EnemyAgent _parrySeqTarget;
+        private Vector3 _parryStartPos;
+        private Vector3 _parryImpactPos;
         private Vector3 _parryPushDir;
         private float _parrySeqTimer;
         private float _parryTotalDaze;
@@ -682,23 +686,25 @@ namespace BizarreBrigade.Gameplay
             Vector3 toTarget = parried.transform.position - transform.position;
             Vector3 pushDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : (Vector3)_facingDir;
 
-            // Player enters invincibility, slows time for player & companions (0.22x), and leads the parry clash directly
-            _invincibleTimer = Mathf.Max(_invincibleTimer, 1.50f);
-            parried.BeginParryStagger(2.00f);
+            // Player enters invincibility, slows time for player & companions (0.40x), and leads the parry clash directly
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 1.20f);
+            parried.BeginParryStagger(1.80f);
             _enemyManager.ApplyDaze(parried, Mathf.Max(4f, dazeAmount * 0.25f));
 
-            CombatClock?.TriggerHitstop(0.035f);
-            CombatClock?.StartParrySlow(duration: 2.60f, enemyScale: 0.06f, playerScale: 0.22f);
+            CombatClock?.TriggerHitstop(0.03f);
+            CombatClock?.StartParrySlow(duration: 1.50f, enemyScale: 0.12f, playerScale: 0.40f);
             OnScreenFlashRequested?.Invoke(new Color(1f, 0.92f, 0.45f, 0.24f), 0.08f);
             AudioManager.Instance?.Play(SfxKind.ParryClash, 0.45f);
             UpdateFacing(pushDir.x);
 
-            // Up to 2 nearest companions assist from their existing positions (no teleport)
+            // Up to 2 nearest companions assist from their existing positions and arrive simultaneously
             OnParrySuccess?.Invoke(parried);
 
             _parrySeqStage = ParrySeqStage.RamTarget;
             _parrySeqTarget = parried;
             _parryPushDir = pushDir;
+            _parryStartPos = transform.position;
+            _parryImpactPos = ArenaBounds.ClampPlayable(parried.transform.position - pushDir * (parried.Radius + 0.72f));
             _parrySeqTimer = 0f;
             _parryTotalDaze = dazeAmount;
             return true;
@@ -717,17 +723,17 @@ namespace BizarreBrigade.Gameplay
             Vector3 toTarget = _parrySeqTarget.transform.position - transform.position;
             Vector3 targetDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : _parryPushDir;
 
-            Vector3 ramPos = Vector3.MoveTowards(transform.position, _parrySeqTarget.transform.position, 15.5f * dt);
-            transform.position = ArenaBounds.ClampPlayable(ramPos);
+            float progress = Mathf.Clamp01(_parrySeqTimer / ParrySyncDuration);
+            _parryImpactPos = ArenaBounds.ClampPlayable(_parrySeqTarget.transform.position - _parryPushDir * (_parrySeqTarget.Radius + 0.72f));
+            transform.position = ArenaBounds.ClampPlayable(Vector3.Lerp(_parryStartPos, _parryImpactPos, progress));
             _afterimageTimer -= dt;
             if (_afterimageTimer <= 0f)
             {
-                _afterimageTimer = 0.024f;
-                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.90f, 0.38f, 0.68f), 0.22f);
+                _afterimageTimer = 0.022f;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.90f, 0.38f, 0.68f), 0.20f);
             }
 
-            float clashDist = _parrySeqTarget.Radius + 0.72f;
-            if ((_parrySeqTarget.transform.position - transform.position).sqrMagnitude <= clashDist * clashDist || _parrySeqTimer >= 0.28f)
+            if (_parrySeqTimer >= ParrySyncDuration)
             {
                 _qBounceTimer = QBounceDuration;
                 Vector3 bouncePos = ArenaBounds.ClampPlayable(_parrySeqTarget.transform.position - targetDir * (_parrySeqTarget.Radius + 0.78f));
