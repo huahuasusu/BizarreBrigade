@@ -379,6 +379,10 @@ namespace BizarreBrigade.Tests.PlayMode
             player.Initialize(enemyMgr, projMgr, dropMgr);
             compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
             player.ApplyCharacter("AGong");
+            string starterId = player.CharacterConfig != null && !string.IsNullOrEmpty(player.CharacterConfig.starterCompanionId)
+                ? player.CharacterConfig.starterCompanionId
+                : "comp_fox";
+            compMgr.SpawnStarterCompanion(starterId);
 
             Assert.NotNull(player.transform.Find("AllyAura"));
             Assert.NotNull(player.transform.Find("PlayerMarker"));
