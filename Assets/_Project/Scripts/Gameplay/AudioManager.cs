@@ -15,7 +15,14 @@ namespace BizarreBrigade.Gameplay
         Bump,
         ShopBuy,
         ShopReroll,
-        ChestOpen
+        ChestOpen,
+        ParryPrompt,
+        RedPrompt,
+        ParryClash,
+        DodgeWhoosh,
+        ExtremeEvasion,
+        ChainTrigger,
+        ChainFinisher
     }
 
     /// <summary>
@@ -137,6 +144,84 @@ namespace BizarreBrigade.Gameplay
             _clips[SfxKind.ShopBuy] = CreateArpeggioClip("SFX_Buy", new[] { 659f, 987f }, 0.065f, 0.50f);
             _clips[SfxKind.ShopReroll] = CreateArpeggioClip("SFX_Reroll", new[] { 330f, 440f, 587f }, 0.04f, 0.40f);
             _clips[SfxKind.ChestOpen] = CreateArpeggioClip("SFX_Chest", new[] { 523f, 659f, 784f, 1046f }, 0.055f, 0.55f);
+            _clips[SfxKind.ParryPrompt] = CreateChordClip("SFX_ParryPrompt", 0.16f, new[] { 1568f, 2349f, 3136f }, 0.36f, sweepTo: 1.04f);
+            _clips[SfxKind.RedPrompt] = CreateSweepClip("SFX_RedPrompt", 0.15f, 1040f, 340f, 0.45f);
+            _clips[SfxKind.ParryClash] = CreateMetallicClashClip("SFX_ParryClash", 0.32f, 0.70f);
+            _clips[SfxKind.DodgeWhoosh] = CreateSweepClip("SFX_DodgeWhoosh", 0.11f, 320f, 880f, 0.35f);
+            _clips[SfxKind.ExtremeEvasion] = CreateTimeWarpClip("SFX_ExtremeEvasion", 0.38f, 0.65f);
+            _clips[SfxKind.ChainTrigger] = CreateChordClip("SFX_ChainTrigger", 0.28f, new[] { 130f, 523f, 784f, 1175f }, 0.52f, sweepTo: 1.18f);
+            _clips[SfxKind.ChainFinisher] = CreateMetallicClashClip("SFX_ChainFinisher", 0.42f, 0.72f);
+        }
+
+        private static AudioClip CreateChordClip(string clipName, float duration, float[] freqs, float amp, float sweepTo = 1f)
+        {
+            int samples = Mathf.Max(64, Mathf.RoundToInt(SampleRate * duration));
+            float[] data = new float[samples];
+            float[] phases = new float[freqs.Length];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / samples;
+                float mult = Mathf.Lerp(1f, sweepTo, t);
+                float env = Mathf.Pow(1f - t, 1.5f) * Mathf.Clamp01(t * 45f);
+                float sum = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    phases[k] += (2f * Mathf.PI * freqs[k] * mult) / SampleRate;
+                    sum += Mathf.Sin(phases[k]) / freqs.Length;
+                }
+                data[i] = Mathf.Clamp(sum * amp * env, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create(clipName, samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateMetallicClashClip(string clipName, float duration, float amp)
+        {
+            int samples = Mathf.Max(64, Mathf.RoundToInt(SampleRate * duration));
+            float[] data = new float[samples];
+            float[] freqs = { 105f, 932f, 1480f, 2217f, 3190f };
+            float[] phases = new float[freqs.Length];
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / samples;
+                float hitEnv = t < 0.08f ? (1f - t / 0.08f) : 0f;
+                float ringEnv = Mathf.Exp(-t * 9.5f) * Mathf.Clamp01(t * 80f);
+                float bassPhase = phases[0];
+                phases[0] += (2f * Mathf.PI * Mathf.Lerp(140f, 55f, Mathf.Min(1f, t * 4f))) / SampleRate;
+                float metal = 0f;
+                for (int k = 1; k < freqs.Length; k++)
+                {
+                    phases[k] += (2f * Mathf.PI * freqs[k]) / SampleRate;
+                    metal += Mathf.Sin(phases[k]) / (freqs.Length - 1);
+                }
+                float val = Mathf.Sin(bassPhase) * hitEnv * 0.65f + metal * ringEnv * 0.85f;
+                data[i] = Mathf.Clamp(val * amp, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create(clipName, samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateTimeWarpClip(string clipName, float duration, float amp)
+        {
+            int samples = Mathf.Max(64, Mathf.RoundToInt(SampleRate * duration));
+            float[] data = new float[samples];
+            float subPhase = 0f, highPhase = 0f, chimePhase = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / samples;
+                subPhase += (2f * Mathf.PI * Mathf.Lerp(260f, 48f, t)) / SampleRate;
+                highPhase += (2f * Mathf.PI * Mathf.Lerp(1800f, 420f, t)) / SampleRate;
+                chimePhase += (2f * Mathf.PI * 1975f) / SampleRate;
+                float env = Mathf.Exp(-t * 4.5f) * Mathf.Clamp01(t * 60f);
+                float chimeEnv = t > 0.04f ? Mathf.Exp(-(t - 0.04f) * 8f) : 0f;
+                float val = (Mathf.Sin(subPhase) * 0.55f + Mathf.Sin(highPhase) * 0.25f) * env + Mathf.Sin(chimePhase) * 0.35f * chimeEnv;
+                data[i] = Mathf.Clamp(val * amp, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create(clipName, samples, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private static AudioClip CreateSweepClip(string clipName, float duration, float startFreq, float endFreq, float amp)

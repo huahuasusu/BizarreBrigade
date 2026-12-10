@@ -21,12 +21,27 @@ namespace BizarreBrigade.Gameplay
             public Color BaseColor;
         }
 
+        private struct OverlayEntry
+        {
+            public SpriteRenderer Renderer;
+            public float Timer;
+            public float Duration;
+            public Vector3 StartScale;
+            public Vector3 EndScale;
+            public float SpinSpeed;
+            public Color BaseColor;
+        }
+
         private readonly List<ParticleEntry> _active = new List<ParticleEntry>(128);
+        private readonly List<OverlayEntry> _overlays = new List<OverlayEntry>(48);
         private ObjectPool<SpriteRenderer> _pool;
         private Sprite _pixelSquare;
         private Sprite _shadowSprite;
         private Sprite _ringSprite;
         private Sprite _chevronSprite;
+        private Sprite _crossStarSprite;
+        private Sprite _shockRingSprite;
+        private Sprite _slashBeamSprite;
 
         private void Awake()
         {
@@ -35,6 +50,9 @@ namespace BizarreBrigade.Gameplay
             _shadowSprite = RuntimeSpriteFactory.CreateCircleSprite(32, new Color(0f, 0f, 0f, 0.35f));
             _ringSprite = CreateRingSprite(48);
             _chevronSprite = CreateChevronSprite(20);
+            _crossStarSprite = CreateCrossStarSprite(64);
+            _shockRingSprite = CreateShockRingSprite(64);
+            _slashBeamSprite = CreateSlashBeamSprite(64);
 
             _pool = new ObjectPool<SpriteRenderer>(
                 createFunc: () =>
@@ -185,9 +203,105 @@ namespace BizarreBrigade.Gameplay
             });
         }
 
+        public void SpawnTelegraphCross(Vector3 pos, Color color, float maxScale = 2.6f)
+        {
+            if (_crossStarSprite == null) return;
+            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * (maxScale * 0.25f), Vector3.one * maxScale, color, 0.24f, spinSpeed: 180f, sortingOrder: 11);
+            SpawnOverlay(_shockRingSprite, pos, 0f, Vector3.one * (maxScale * 0.55f), Vector3.one * 0.25f, new Color(color.r, color.g, color.b, 0.85f), 0.22f, spinSpeed: 0f, sortingOrder: 10);
+        }
+
+        public void SpawnShockwaveRing(Vector3 pos, Color color, float startScale = 0.4f, float endScale = 3.8f, float duration = 0.28f)
+        {
+            if (_shockRingSprite == null) return;
+            SpawnOverlay(_shockRingSprite, pos, 0f, Vector3.one * startScale, Vector3.one * endScale, color, duration, spinSpeed: 0f, sortingOrder: 10);
+        }
+
+        public void SpawnParryClash(Vector3 pos)
+        {
+            // Blinding white-gold star core + crossed clash beams + double expanding shockwaves + radial sparks
+            SpawnOverlay(_crossStarSprite, pos, 18f, Vector3.one * 0.6f, Vector3.one * 3.8f, new Color(1f, 0.96f, 0.68f, 1f), 0.22f, spinSpeed: 240f, sortingOrder: 12);
+            SpawnOverlay(_slashBeamSprite, pos, 36f, new Vector3(0.8f, 0.5f, 1f), new Vector3(4.6f, 1.15f, 1f), new Color(1f, 0.90f, 0.26f, 1f), 0.18f, spinSpeed: 0f, sortingOrder: 12);
+            SpawnOverlay(_slashBeamSprite, pos, -36f, new Vector3(0.8f, 0.5f, 1f), new Vector3(4.6f, 1.15f, 1f), Color.white, 0.16f, spinSpeed: 0f, sortingOrder: 12);
+            SpawnShockwaveRing(pos, Color.white, 0.4f, 3.6f, 0.20f);
+            SpawnShockwaveRing(pos, new Color(1f, 0.80f, 0.18f, 0.95f), 0.6f, 5.2f, 0.30f);
+            SpawnBurst(pos, new Color(1f, 0.88f, 0.24f), 18);
+            SpawnBurst(pos, Color.white, 8);
+        }
+
+        public void SpawnExtremeEvasionVfx(Vector3 pos)
+        {
+            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * 0.5f, Vector3.one * 3.2f, new Color(0.35f, 0.96f, 1f, 1f), 0.26f, spinSpeed: -220f, sortingOrder: 12);
+            SpawnShockwaveRing(pos, new Color(0.28f, 0.96f, 1f, 0.95f), 0.45f, 5.4f, 0.34f);
+            SpawnShockwaveRing(pos, new Color(0.75f, 0.98f, 1f, 0.90f), 0.30f, 3.4f, 0.22f);
+            SpawnBurst(pos, new Color(0.32f, 0.95f, 1f), 14);
+        }
+
+        public void SpawnChainSlashExplosion(Vector3 pos, Color primary, Color accent)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                float ang = Random.Range(-75f, 75f) + k * 55f;
+                Color col = k == 1 ? accent : primary;
+                SpawnOverlay(_slashBeamSprite, pos, ang, new Vector3(1.2f, 0.6f, 1f), new Vector3(5.8f, 1.45f, 1f), col, 0.24f, spinSpeed: 0f, sortingOrder: 12);
+            }
+            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * 0.8f, Vector3.one * 4.2f, Color.white, 0.22f, spinSpeed: 180f, sortingOrder: 12);
+            SpawnShockwaveRing(pos, primary, 0.6f, 5.6f, 0.32f);
+            SpawnShockwaveRing(pos, accent, 0.4f, 4.0f, 0.24f);
+            SpawnBurst(pos, primary, 18);
+            SpawnBurst(pos, accent, 10);
+        }
+
+        public void SpawnDodgeAfterimage(Sprite sprite, Vector3 pos, Vector3 scale, bool flipX, Color tint, float duration = 0.22f)
+        {
+            if (sprite == null || _overlays.Count >= 44) return;
+            var go = new GameObject("VfxAfterimage");
+            go.transform.SetParent(transform);
+            go.transform.position = pos;
+            go.transform.localScale = scale;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.flipX = flipX;
+            sr.color = tint;
+            sr.sortingOrder = 3;
+            _overlays.Add(new OverlayEntry
+            {
+                Renderer = sr,
+                Timer = duration,
+                Duration = duration,
+                StartScale = scale,
+                EndScale = scale * 1.06f,
+                SpinSpeed = 0f,
+                BaseColor = tint
+            });
+        }
+
+        private void SpawnOverlay(Sprite sprite, Vector3 pos, float angleDeg, Vector3 startScale, Vector3 endScale, Color color, float duration, float spinSpeed, int sortingOrder)
+        {
+            if (sprite == null || _overlays.Count >= 48) return;
+            var go = new GameObject("VfxOverlay");
+            go.transform.SetParent(transform);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0f, 0f, angleDeg);
+            go.transform.localScale = startScale;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.color = color;
+            sr.sortingOrder = sortingOrder;
+            _overlays.Add(new OverlayEntry
+            {
+                Renderer = sr,
+                Timer = duration,
+                Duration = duration,
+                StartScale = startScale,
+                EndScale = endScale,
+                SpinSpeed = spinSpeed,
+                BaseColor = color
+            });
+        }
+
         private void Update()
         {
-            float dt = Time.deltaTime;
+            float dt = Time.unscaledDeltaTime;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var p = _active[i];
@@ -209,6 +323,87 @@ namespace BizarreBrigade.Gameplay
                 p.Renderer.transform.localScale = Vector3.one * s;
                 _active[i] = p;
             }
+
+            for (int i = _overlays.Count - 1; i >= 0; i--)
+            {
+                var ov = _overlays[i];
+                ov.Timer -= dt;
+                if (ov.Timer <= 0f || ov.Renderer == null)
+                {
+                    if (ov.Renderer != null) Destroy(ov.Renderer.gameObject);
+                    _overlays.RemoveAt(i);
+                    continue;
+                }
+
+                float progress = 1f - Mathf.Clamp01(ov.Timer / ov.Duration);
+                float ease = 1f - (1f - progress) * (1f - progress);
+                ov.Renderer.transform.localScale = Vector3.Lerp(ov.StartScale, ov.EndScale, ease);
+                if (Mathf.Abs(ov.SpinSpeed) > 0.1f)
+                {
+                    ov.Renderer.transform.Rotate(0f, 0f, ov.SpinSpeed * dt);
+                }
+                Color c = ov.BaseColor;
+                c.a = ov.BaseColor.a * (1f - progress * progress);
+                ov.Renderer.color = c;
+                _overlays[i] = ov;
+            }
+        }
+
+        private static Sprite CreateCrossStarSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Abs(x - half) / half;
+                    float dy = Mathf.Abs(y - half) / half;
+                    float spikeH = Mathf.Max(0f, 1f - dx) * Mathf.Exp(-dy * 9.5f);
+                    float spikeV = Mathf.Max(0f, 1f - dy) * Mathf.Exp(-dx * 9.5f);
+                    float core = Mathf.Exp(-(dx * dx + dy * dy) * 14f);
+                    float a = Mathf.Clamp01(spikeH + spikeV + core);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size * 0.5f);
+        }
+
+        private static Sprite CreateShockRingSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float r = Vector2.Distance(new Vector2(x, y), new Vector2(half, half)) / half;
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.84f) * 10.5f, 2f));
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(ring)));
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size * 0.5f);
+        }
+
+        private static Sprite CreateSlashBeamSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Abs(x - half) / half;
+                    float dy = Mathf.Abs(y - half) / half;
+                    float lenProfile = Mathf.Max(0f, 1f - dx * dx);
+                    float beam = lenProfile * Mathf.Exp(-dy * dy * 42f);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(beam)));
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size * 0.5f);
         }
 
         private static Sprite CreateSquareSprite(int size)

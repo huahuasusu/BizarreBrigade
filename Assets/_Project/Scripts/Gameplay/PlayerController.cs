@@ -49,6 +49,7 @@ namespace BizarreBrigade.Gameplay
         public event Action<Vector3, Vector2, float> OnBumpSwing;
         public event Action<EnemyAgent> OnParrySuccess;
         public event Action<Vector3> OnExtremeEvasionTriggered;
+        public event Action<Color, float> OnScreenFlashRequested;
 
         private float _invincibleTimer;
         private float _attackTimer;
@@ -57,6 +58,7 @@ namespace BizarreBrigade.Gameplay
         private float _dodgeCooldownTimer;
         private float _dodgeActiveTimer;
         private float _dodgeDashTimer;
+        private float _afterimageTimer;
         private float _parryCooldownTimer;
         private float _parryActiveTimer;
         private float _soloParryHealCooldown;
@@ -283,6 +285,12 @@ namespace BizarreBrigade.Gameplay
             {
                 _dodgeDashTimer -= dt;
                 transform.position = ArenaBounds.ClampPlayable(transform.position + (Vector3)(_dodgeDashDir * (14.5f * dt)));
+                _afterimageTimer -= dt;
+                if (_afterimageTimer <= 0f)
+                {
+                    _afterimageTimer = 0.042f;
+                    VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.58f), 0.22f);
+                }
             }
             if (_parryCooldownTimer > 0f) _parryCooldownTimer -= dt;
             if (_soloParryHealCooldown > 0f) _soloParryHealCooldown -= dt;
@@ -424,9 +432,12 @@ namespace BizarreBrigade.Gameplay
             {
                 _dodgeDashDir = dashDir;
                 _dodgeDashTimer = 0.14f;
+                _afterimageTimer = 0f;
             }
 
-            VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 6);
+            VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.65f), 0.25f);
+            VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 7);
+            AudioManager.Instance?.Play(SfxKind.DodgeWhoosh, 0.40f);
             TryActivateExtremeEvasion();
             return true;
         }
@@ -438,9 +449,13 @@ namespace BizarreBrigade.Gameplay
             if (!CombatClock.TryTriggerBulletTime(duration: 1.2f, enemyScale: 0.35f, cooldown: 4.0f)) return false;
 
             _counterShotReady = true;
-            VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.25f, 0.95f, 1f), 12);
-            FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
-            AudioManager.Instance?.Play(SfxKind.Crit, 0.45f);
+            VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
+            if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
+            _camFollow?.TriggerPunchZoom(-0.72f, 0.30f);
+            _camFollow?.TriggerShake(0.18f, 0.16f);
+            OnScreenFlashRequested?.Invoke(new Color(0.24f, 0.95f, 1f, 0.30f), 0.14f);
+            FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
+            AudioManager.Instance?.Play(SfxKind.ExtremeEvasion, 0.65f);
             OnExtremeEvasionTriggered?.Invoke(transform.position);
             return true;
         }
@@ -471,11 +486,22 @@ namespace BizarreBrigade.Gameplay
 
             float dazeAmount = parried.IsBoss ? 48f : 65f;
             _enemyManager.InterruptEnemyFromParry(parried, dazeAmount);
-            CombatClock?.TriggerHitstop(0.06f);
-            _camFollow?.TriggerShake(0.18f, 0.14f);
-            VfxManager.Instance?.SpawnBurst(parried.transform.position, new Color(1f, 0.85f, 0.20f), 12);
-            FloatingTextManager.Instance?.SpawnText(parried.transform.position + Vector3.up * 0.85f, "支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);
-            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
+            CombatClock?.TriggerHitstop(0.095f);
+
+            Vector3 clashPos = Vector3.Lerp(transform.position, parried.transform.position, 0.55f);
+            Vector3 pushOut = (parried.transform.position - transform.position);
+            Vector3 pushDir = pushOut.sqrMagnitude > 0.01f ? pushOut.normalized : (Vector3)_facingDir;
+            parried.transform.position = ArenaBounds.ClampPlayable(parried.transform.position + pushDir * (parried.IsBoss ? 0.55f : 1.35f));
+
+            if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
+            _camFollow?.TriggerPunchZoom(-0.92f, 0.26f);
+            _camFollow?.TriggerDirectionKick(pushDir, 0.48f);
+            _camFollow?.TriggerShake(0.32f, 0.22f);
+
+            VfxManager.Instance?.SpawnParryClash(clashPos);
+            OnScreenFlashRequested?.Invoke(new Color(1f, 0.90f, 0.42f, 0.36f), 0.10f);
+            FloatingTextManager.Instance?.SpawnText(clashPos + Vector3.up * 0.85f, "✦ 支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);
+            AudioManager.Instance?.Play(SfxKind.ParryClash, 0.65f);
 
             if (CurrentLoneWolfBonus.IsPureSolo)
             {
@@ -505,15 +531,21 @@ namespace BizarreBrigade.Gameplay
             float dmg = (28f + baseWeaponDamage * 3.0f) * (1f + Stats.Get(StatType.DamagePct));
             var res = DamageCalculator.Resolve(new DamageRequest(dmg, Mathf.Max(0.45f, Stats.Get(StatType.CritRate)), Stats.Get(StatType.CritDamage)));
 
+            if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
+            _camFollow?.TriggerPunchZoom(-1.05f, 0.34f);
+            _camFollow?.TriggerShake(0.36f, 0.28f);
+            OnScreenFlashRequested?.Invoke(new Color(1f, 0.86f, 0.32f, 0.32f), 0.14f);
+
             if (optionIndex == 0)
             {
                 Vector3 dir = (center - transform.position).sqrMagnitude > 0.04f ? (center - transform.position).normalized : (Vector3)_facingDir;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.84f, 0.25f, 0.72f), 0.28f);
                 if (Stats.Get(StatType.MoveSpeed) > 0f)
                 {
                     transform.position = ArenaBounds.ClampPlayable(center - dir * 1.0f);
                     UpdateFacing(dir.x);
                 }
-                VfxManager.Instance?.SpawnBurst(center, new Color(1f, 0.84f, 0.22f), 14);
+                VfxManager.Instance?.SpawnChainSlashExplosion(center, new Color(1f, 0.86f, 0.24f), Color.white);
                 FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.9f, "孤狼 · 破军斩!", new Color(1f, 0.86f, 0.25f), isBig: true);
             }
             else if (_projectileManager != null)
@@ -523,7 +555,7 @@ namespace BizarreBrigade.Gameplay
                     Vector2 fanDir = Quaternion.Euler(0f, 0f, k * 14f) * (Vector2)(center - transform.position).normalized;
                     _projectileManager.SpawnProjectile(transform.position, fanDir, dmg * 0.45f, 0.5f, Stats.Get(StatType.CritDamage), pierce: 3, speed: 15f);
                 }
-                VfxManager.Instance?.SpawnBurst(center, new Color(0.35f, 0.92f, 1f), 12);
+                VfxManager.Instance?.SpawnChainSlashExplosion(center, new Color(0.35f, 0.94f, 1f), new Color(1f, 0.88f, 0.30f));
                 FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.9f, "孤狼 · 裂空炮!", new Color(0.45f, 0.95f, 1f), isBig: true);
             }
 
@@ -532,7 +564,7 @@ namespace BizarreBrigade.Gameplay
                 target.TakeDamage(res.FinalDamage, transform.position);
                 FloatingTextManager.Instance?.SpawnText(center + Vector3.up * 0.4f, $"{res.FinalDamage}!", new Color(1f, 0.85f, 0.2f), isBig: true);
             }
-            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
+            AudioManager.Instance?.Play(SfxKind.ChainFinisher, 0.68f);
         }
 
         private void UpdateQBounce(float dt)

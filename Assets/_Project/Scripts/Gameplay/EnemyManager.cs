@@ -426,9 +426,9 @@ namespace BizarreBrigade.Gameplay
             if (enemy.TelegraphTimer > 0f)
             {
                 enemy.TelegraphTimer -= dt;
-                enemy.WarningKind = enemy.TelegraphTimer <= 0.45f ? TelegraphWarningKind.YellowParry : TelegraphWarningKind.None;
+                enemy.WarningKind = TelegraphWarningKind.YellowParry;
                 Vector3 pos = enemy.transform.position;
-                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.84f, 0.20f, 0.95f));
+                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.88f, 0.20f, 0.95f), 0.18f);
                 // Crouch & coil before dashing
                 enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 0.85f, enemy.BaseScale.y * 1.15f, 1f);
                 if (enemy.TelegraphTimer <= 0f)
@@ -445,8 +445,11 @@ namespace BizarreBrigade.Gameplay
             if (enemy.BehaviorTimer <= 0f && dist <= 6.2f && dist >= 1.2f)
             {
                 enemy.LockedActionDir = dirToPlayer;
+                enemy.WarningKind = TelegraphWarningKind.YellowParry;
                 enemy.TelegraphTimer = 0.65f;
                 enemy.SetFacingX(dirToPlayer.x);
+                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.22f, new Color(1f, 0.88f, 0.22f), 2.3f);
+                AudioManager.Instance?.Play(SfxKind.ParryPrompt, 0.45f);
             }
         }
 
@@ -528,7 +531,10 @@ namespace BizarreBrigade.Gameplay
 
             if (dist <= 2.1f)
             {
+                enemy.WarningKind = TelegraphWarningKind.RedDodge;
                 enemy.TelegraphTimer = enemy.AttackCooldown > 0.1f ? enemy.AttackCooldown : 0.85f;
+                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.22f, new Color(1f, 0.22f, 0.28f), 2.5f);
+                AudioManager.Instance?.Play(SfxKind.RedPrompt, 0.44f);
             }
         }
 
@@ -567,7 +573,10 @@ namespace BizarreBrigade.Gameplay
             if (enemy.ShootTimer <= 0f)
             {
                 enemy.ShootTimer = enemy.AttackCooldown;
-                enemy.TelegraphTimer = 0.50f;
+                enemy.WarningKind = TelegraphWarningKind.YellowParry;
+                enemy.TelegraphTimer = 0.60f;
+                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.25f, new Color(1f, 0.88f, 0.22f), 2.6f);
+                AudioManager.Instance?.Play(SfxKind.ParryPrompt, 0.46f);
             }
         }
 
@@ -641,13 +650,17 @@ namespace BizarreBrigade.Gameplay
                 {
                     enemy.LockedActionDir = dirToPlayer;
                     enemy.WarningKind = TelegraphWarningKind.YellowParry;
-                    enemy.TelegraphTimer = 0.65f;
+                    enemy.TelegraphTimer = 0.72f;
+                    VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.35f, new Color(1f, 0.90f, 0.22f), 3.6f);
+                    AudioManager.Instance?.Play(SfxKind.ParryPrompt, 0.55f);
                 }
                 else
                 {
                     enemy.LockedActionDir = dirToPlayer;
                     enemy.WarningKind = TelegraphWarningKind.RedDodge;
-                    enemy.TelegraphTimer = 0.60f;
+                    enemy.TelegraphTimer = 0.65f;
+                    VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.35f, new Color(1f, 0.20f, 0.28f), 3.6f);
+                    AudioManager.Instance?.Play(SfxKind.RedPrompt, 0.55f);
                 }
             }
         }

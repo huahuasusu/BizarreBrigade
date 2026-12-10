@@ -99,7 +99,11 @@ namespace BizarreBrigade.Gameplay
 
             if (hud == null) hud = GetComponent<BizarreBrigadeHUD>() ?? gameObject.AddComponent<BizarreBrigadeHUD>();
             hud.Initialize(this, player, companionManager, enemyManager, shopArena, dropManager);
-            if (player != null) player.IsPointerBlockedByUI = () => hud != null && hud.IsPointerOverBlockingUI;
+            if (player != null)
+            {
+                player.IsPointerBlockedByUI = () => hud != null && hud.IsPointerOverBlockingUI;
+                player.OnScreenFlashRequested += HandlePlayerScreenFlash;
+            }
         }
 
         private void OnDestroy()
@@ -109,6 +113,15 @@ namespace BizarreBrigade.Gameplay
                 enemyManager.OnEnemyDefeated -= HandleEnemyDefeated;
                 enemyManager.OnEnemyStunned -= HandleEnemyStunned;
             }
+            if (player != null)
+            {
+                player.OnScreenFlashRequested -= HandlePlayerScreenFlash;
+            }
+        }
+
+        private void HandlePlayerScreenFlash(Color col, float duration)
+        {
+            hud?.TriggerScreenFlash(col, duration);
         }
 
         private void Start()
@@ -331,6 +344,9 @@ namespace BizarreBrigade.Gameplay
             ChainQteTarget = stunned;
             IsChainQteActive = true;
             CombatClock.StartChainSlow(2.5f, 0.20f);
+            AudioManager.Instance?.Play(SfxKind.ChainTrigger, 0.62f);
+            if (Camera.main != null) Camera.main.GetComponent<CameraFollow2D>()?.TriggerPunchZoom(-0.78f, 0.45f);
+            hud?.TriggerScreenFlash(new Color(1f, 0.84f, 0.22f, 0.28f), 0.14f);
 
             var comps = companionManager != null ? companionManager.Companions : null;
             if (comps != null && comps.Count > 0)
@@ -357,7 +373,8 @@ namespace BizarreBrigade.Gameplay
             ClearChainQte();
 
             if (target == null || target.IsDead) return;
-            CombatClock.TriggerHitstop(0.06f);
+            CombatClock.TriggerHitstop(0.085f);
+            hud?.TriggerScreenFlash(side == 0 ? new Color(0.28f, 0.94f, 1f, 0.30f) : new Color(1f, 0.84f, 0.24f, 0.30f), 0.14f);
             if (chosenComp != null)
             {
                 companionManager?.ExecuteChainSkill(chosenComp, target);

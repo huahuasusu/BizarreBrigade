@@ -1113,6 +1113,7 @@ namespace BizarreBrigade.Gameplay
                 comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 comp.BumpHitEnemies.Clear();
                 comp.ViewObject.transform.localScale = new Vector3(1.42f, 1.42f, 1f) * comp.BaseScaleFactor;
+                VfxManager.Instance?.SpawnDodgeAfterimage(comp.Renderer != null ? comp.Renderer.sprite : null, comp.ViewObject.transform.position, comp.ViewObject.transform.localScale, comp.Renderer != null && comp.Renderer.flipX, new Color(1f, 0.88f, 0.28f, 0.65f), 0.25f);
                 VfxManager.Instance?.SpawnBurst(comp.ViewObject.transform.position, new Color(1f, 0.86f, 0.24f), 8);
                 if (launched == 0)
                 {
@@ -1220,13 +1221,28 @@ namespace BizarreBrigade.Gameplay
                     break;
             }
 
+            Vector3 originPos = comp.ViewObject.transform.position;
+            VfxManager.Instance?.SpawnDodgeAfterimage(
+                comp.Renderer != null ? comp.Renderer.sprite : null,
+                originPos,
+                comp.ViewObject.transform.localScale,
+                comp.Renderer != null && comp.Renderer.flipX,
+                new Color(comp.Config.ThemeColor.r, comp.Config.ThemeColor.g, comp.Config.ThemeColor.b, 0.72f),
+                0.30f);
+
+            var camFollow = Camera.main != null ? Camera.main.GetComponent<CameraFollow2D>() : null;
+            camFollow?.TriggerPunchZoom(-1.05f, 0.34f);
+            camFollow?.TriggerDirectionKick(dir, 0.45f);
+            camFollow?.TriggerShake(0.36f, 0.28f);
+
             var res = DamageCalculator.Resolve(new DamageRequest(raw, critRate, critDmg));
             if (!res.WasIgnored)
             {
                 target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
+                VfxManager.Instance?.SpawnChainSlashExplosion(targetPos, comp.Config.ThemeColor, new Color(1f, 0.92f, 0.42f));
                 FloatingTextManager.Instance?.SpawnText(targetPos + Vector3.up * 0.95f, $"{callout} {res.FinalDamage}!", comp.Config.ThemeColor, isBig: true);
             }
-            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
+            AudioManager.Instance?.Play(SfxKind.ChainFinisher, 0.68f);
         }
     }
 }
