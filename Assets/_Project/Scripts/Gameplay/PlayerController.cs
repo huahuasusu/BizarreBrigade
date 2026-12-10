@@ -56,7 +56,7 @@ namespace BizarreBrigade.Gameplay
         public event Action<Vector3> OnExtremeEvasionTriggered;
         public event Action<Color, float> OnScreenFlashRequested;
 
-        public const float ParrySyncDuration = 0.14f;
+        public const float ParrySyncDuration = 0.11f;
 
         private enum ParrySeqStage { None, RamTarget }
         private ParrySeqStage _parrySeqStage;
@@ -691,8 +691,8 @@ namespace BizarreBrigade.Gameplay
             parried.BeginParryStagger(1.80f);
             _enemyManager.ApplyDaze(parried, Mathf.Max(4f, dazeAmount * 0.25f));
 
-            CombatClock?.TriggerHitstop(0.03f);
-            CombatClock?.StartParrySlow(duration: 1.50f, enemyScale: 0.12f, playerScale: 0.40f);
+            CombatClock?.TriggerHitstop(0.025f);
+            CombatClock?.StartParrySlow(duration: 1.20f, enemyScale: 0.14f, playerScale: 0.55f);
             OnScreenFlashRequested?.Invoke(new Color(1f, 0.92f, 0.45f, 0.24f), 0.08f);
             AudioManager.Instance?.Play(SfxKind.ParryClash, 0.45f);
             UpdateFacing(pushDir.x);
