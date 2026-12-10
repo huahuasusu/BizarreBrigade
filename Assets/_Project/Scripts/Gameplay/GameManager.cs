@@ -215,7 +215,7 @@ namespace BizarreBrigade.Gameplay
             {
                 _spawnTimer = waveCfg != null
                     ? waveCfg.spawnInterval
-                    : Mathf.Max(0.12f, 0.58f - (wave - 1) * 0.05f);
+                    : Mathf.Max(0.12f, spawnInterval - (wave - 1) * 0.05f);
 
                 EnemyConfigDto picked = _configs?.PickWeightedEnemyForWave(wave);
                 if (picked != null)
