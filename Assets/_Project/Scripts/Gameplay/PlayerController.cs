@@ -201,6 +201,7 @@ namespace BizarreBrigade.Gameplay
             }
             SetFlash(0f);
             VfxManager.Instance?.AttachGroundShadow(transform, 0.85f, -0.40f);
+        VfxManager.Instance?.AttachAllyAura(transform, new Color(0.28f, 0.94f, 1f, 0.78f), 1.15f, -0.38f, showPlayerMarker: true);
             _camFollow = Camera.main != null ? Camera.main.GetComponent<CameraFollow2D>() : null;
             CurrentHP = Stats.GetInt(StatType.MaxHP);
             OnHPChanged?.Invoke(CurrentHP, Stats.GetInt(StatType.MaxHP));

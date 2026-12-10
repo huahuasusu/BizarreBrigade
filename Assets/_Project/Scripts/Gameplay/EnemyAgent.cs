@@ -28,6 +28,11 @@ namespace BizarreBrigade.Gameplay
         public float BehaviorTimer { get; set; }
         public float TelegraphTimer { get; set; }
         public float ActionTimer { get; set; }
+        public float RecoverTimer { get; set; }
+        public float AnimPhase { get; set; }
+        public float NoiseSeed { get; set; }
+        public int StrafeSign { get; set; } = 1;
+        public int AttackStep { get; set; }
         public Vector3 LockedActionDir { get; set; }
         public bool DidExplode { get; set; }
 
@@ -38,6 +43,7 @@ namespace BizarreBrigade.Gameplay
         private float _slowTimer;
         private float _glowPhase;
         private Vector3 _baseScale = Vector3.one;
+        public Vector3 BaseScale => _baseScale;
 
         public float EffectiveMoveSpeed => _slowTimer > 0f ? MoveSpeed * 0.5f : MoveSpeed;
 
@@ -92,9 +98,14 @@ namespace BizarreBrigade.Gameplay
             ProjectileSpeed = projectileSpeed > 0.1f ? projectileSpeed : 6.0f;
             Radius = isBoss ? 1.05f : radius;
             ShootTimer = isBoss ? 2.0f : AttackCooldown * 0.6f;
-            BehaviorTimer = 0.8f;
+            BehaviorTimer = Random.Range(0.45f, 1.35f);
             TelegraphTimer = 0f;
             ActionTimer = 0f;
+            RecoverTimer = 0f;
+            AnimPhase = Random.Range(0f, 6.28f);
+            NoiseSeed = Random.Range(0f, 100f);
+            StrafeSign = Random.value > 0.5f ? 1 : -1;
+            AttackStep = 0;
             LockedActionDir = Vector3.right;
             FacingDirection = Vector3.left;
             DidExplode = false;

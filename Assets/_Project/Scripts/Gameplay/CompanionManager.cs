@@ -331,6 +331,7 @@ namespace BizarreBrigade.Gameplay
             sr.sprite = RuntimeSpriteFactory.GetPixelSprite(entry.SpriteKind);
             sr.sortingOrder = 4;
             VfxManager.Instance?.AttachGroundShadow(go.transform, 0.72f, -0.32f);
+            VfxManager.Instance?.AttachAllyAura(go.transform, new Color(0.32f, 0.94f, 0.62f, 0.68f), 0.96f, -0.31f, showPlayerMarker: false);
 
             var comp = new CompanionInstance(entry, go);
             if (entry.Modules != null)

@@ -24,12 +24,16 @@ namespace BizarreBrigade.Gameplay
         private ObjectPool<SpriteRenderer> _pool;
         private Sprite _pixelSquare;
         private Sprite _shadowSprite;
+        private Sprite _ringSprite;
+        private Sprite _chevronSprite;
 
         private void Awake()
         {
             Instance = this;
             _pixelSquare = CreateSquareSprite(8);
             _shadowSprite = RuntimeSpriteFactory.CreateCircleSprite(32, new Color(0f, 0f, 0f, 0.35f));
+            _ringSprite = CreateRingSprite(48);
+            _chevronSprite = CreateChevronSprite(20);
 
             _pool = new ObjectPool<SpriteRenderer>(
                 createFunc: () =>
@@ -59,6 +63,79 @@ namespace BizarreBrigade.Gameplay
             var sr = shadowGo.AddComponent<SpriteRenderer>();
             sr.sprite = _shadowSprite;
             sr.sortingOrder = 1;
+        }
+
+        public void AttachAllyAura(Transform parent, Color ringColor, float width = 1.05f, float offsetY = -0.34f, bool showPlayerMarker = false)
+        {
+            if (parent == null) return;
+            if (parent.Find("AllyAura") == null)
+            {
+                var auraGo = new GameObject("AllyAura");
+                auraGo.transform.SetParent(parent);
+                auraGo.transform.localPosition = new Vector3(0f, offsetY, 0f);
+                auraGo.transform.localScale = new Vector3(width, width * 0.46f, 1f);
+                var sr = auraGo.AddComponent<SpriteRenderer>();
+                sr.sprite = _ringSprite;
+                sr.color = ringColor;
+                sr.sortingOrder = 2;
+            }
+
+            if (showPlayerMarker && parent.Find("PlayerMarker") == null)
+            {
+                var markerGo = new GameObject("PlayerMarker");
+                markerGo.transform.SetParent(parent);
+                markerGo.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+                markerGo.transform.localScale = new Vector3(0.45f, 0.45f, 1f);
+                var msr = markerGo.AddComponent<SpriteRenderer>();
+                msr.sprite = _chevronSprite;
+                msr.color = new Color(0.25f, 0.96f, 1f, 0.95f);
+                msr.sortingOrder = 9;
+            }
+        }
+
+        private static Sprite CreateRingSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            float outer = size * 0.46f;
+            float inner = size * 0.30f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(half, half));
+                    if (d > outer || d < inner)
+                    {
+                        float fill = d <= inner ? 0.14f : 0f;
+                        tex.SetPixel(x, y, fill > 0f ? new Color(1f, 1f, 1f, fill) : Color.clear);
+                    }
+                    else
+                    {
+                        float mid = (outer + inner) * 0.5f;
+                        float norm = 1f - Mathf.Abs(d - mid) / ((outer - inner) * 0.5f);
+                        tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(norm * 0.85f)));
+                    }
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        }
+
+        private static Sprite CreateChevronSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = Mathf.Abs((x - (size - 1) * 0.5f) / (size * 0.42f));
+                    float ny = (float)y / (size - 1);
+                    bool inside = ny >= 0.18f && ny <= 0.78f && nx <= (ny - 0.14f) * 1.45f;
+                    tex.SetPixel(x, y, inside ? Color.white : Color.clear);
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
         }
 
         public void SpawnBurst(Vector3 pos, Color color, int count = 6)
@@ -121,6 +198,11 @@ namespace BizarreBrigade.Gameplay
             }
             tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 48f);
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
     }
 }

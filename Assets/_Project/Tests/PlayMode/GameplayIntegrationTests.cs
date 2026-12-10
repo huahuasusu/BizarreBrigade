@@ -360,5 +360,47 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator EnemyAI_And_AllyAuraDistinction_ExecuteCleanly()
+        {
+            var root = new GameObject("TestEnemyAndAuraRoot");
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(initialGold: 0);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            Assert.NotNull(player.transform.Find("AllyAura"));
+            Assert.NotNull(player.transform.Find("PlayerMarker"));
+            Assert.GreaterOrEqual(compMgr.Companions.Count, 1);
+            Assert.NotNull(compMgr.Companions[0].ViewObject.transform.Find("AllyAura"));
+
+            var db = ConfigDatabase.GetOrLoadDefault();
+            for (int i = 0; i < db.Enemies.Count; i++)
+            {
+                enemyMgr.TrySpawnFromConfig(db.Enemies[i], wave: 4, immediate: true);
+            }
+
+            yield return null;
+            for (int f = 0; f < 45; f++)
+            {
+                enemyMgr.Tick(0.033f);
+            }
+
+            Assert.GreaterOrEqual(enemyMgr.ActiveCount, 1);
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

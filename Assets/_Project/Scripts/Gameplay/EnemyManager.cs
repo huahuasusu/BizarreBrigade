@@ -264,7 +264,7 @@ namespace BizarreBrigade.Gameplay
                         TickBoss(enemy, dirToPlayer, dist, dt);
                         break;
                     default:
-                        MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+                        TickSlime(enemy, dirToPlayer, dt);
                         break;
                 }
 
@@ -287,14 +287,62 @@ namespace BizarreBrigade.Gameplay
             enemy.SetFacingX(moveDir.x);
         }
 
+        private void TickSlime(EnemyAgent enemy, Vector3 dirToPlayer, float dt)
+        {
+            if (enemy.RecoverTimer > 0f)
+            {
+                enemy.RecoverTimer -= dt;
+                enemy.AnimPhase += dt * 4f;
+                float idleSquash = 1f + Mathf.Sin(enemy.AnimPhase) * 0.05f;
+                enemy.transform.localScale = new Vector3(enemy.BaseScale.x * idleSquash, enemy.BaseScale.y / idleSquash, 1f);
+                return;
+            }
+
+            enemy.BehaviorTimer -= dt;
+            if (enemy.BehaviorTimer <= 0f)
+            {
+                enemy.BehaviorTimer = Random.Range(2.4f, 4.8f);
+                if (Random.value < 0.35f) enemy.StrafeSign = -enemy.StrafeSign;
+                if (Random.value < 0.25f)
+                {
+                    enemy.RecoverTimer = Random.Range(0.18f, 0.36f);
+                    return;
+                }
+            }
+
+            enemy.AnimPhase += dt * 7.2f;
+            float hopPulse = Mathf.Abs(Mathf.Sin(enemy.AnimPhase));
+            float speedMul = 0.58f + 0.72f * hopPulse;
+            Vector3 perp = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * enemy.StrafeSign;
+            float weave = Mathf.Sin(Time.time * 2.1f + enemy.NoiseSeed) * 0.34f;
+            Vector3 moveDir = (dirToPlayer + perp * weave).normalized;
+
+            MoveAndFace(enemy, moveDir, enemy.EffectiveMoveSpeed * speedMul, dt);
+            enemy.transform.localScale = new Vector3(
+                enemy.BaseScale.x * (1.06f - 0.12f * hopPulse),
+                enemy.BaseScale.y * (0.94f + 0.14f * hopPulse),
+                1f);
+        }
+
         private void TickCharger(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
         {
+            if (enemy.RecoverTimer > 0f)
+            {
+                // Panting dizzy pause after finishing a charge
+                enemy.RecoverTimer -= dt;
+                float pant = Mathf.Sin(Time.time * 14f + enemy.NoiseSeed) * 0.07f;
+                enemy.transform.localScale = new Vector3(enemy.BaseScale.x * (1f + pant), enemy.BaseScale.y * (1f - pant), 1f);
+                return;
+            }
+
             if (enemy.ActionTimer > 0f)
             {
                 enemy.ActionTimer -= dt;
                 MoveAndFace(enemy, enemy.LockedActionDir, enemy.ProjectileSpeed, dt);
+                enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 1.22f, enemy.BaseScale.y * 0.84f, 1f);
                 if (enemy.ActionTimer <= 0f)
                 {
+                    enemy.RecoverTimer = 0.60f;
                     enemy.BehaviorTimer = enemy.AttackCooldown;
                 }
                 return;
@@ -305,6 +353,8 @@ namespace BizarreBrigade.Gameplay
                 enemy.TelegraphTimer -= dt;
                 Vector3 pos = enemy.transform.position;
                 enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.78f, 0.22f, 0.9f));
+                // Crouch & coil before dashing
+                enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 0.85f, enemy.BaseScale.y * 1.15f, 1f);
                 if (enemy.TelegraphTimer <= 0f)
                 {
                     enemy.HideTelegraph();
@@ -325,18 +375,30 @@ namespace BizarreBrigade.Gameplay
 
         private void TickShooter(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
         {
+            enemy.BehaviorTimer -= dt;
+            if (enemy.BehaviorTimer <= 0f)
+            {
+                enemy.BehaviorTimer = Random.Range(1.6f, 3.0f);
+                if (Random.value < 0.6f) enemy.StrafeSign = -enemy.StrafeSign;
+            }
+
+            Vector3 strafe = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * enemy.StrafeSign;
             if (dist > 7.2f)
             {
-                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+                MoveAndFace(enemy, (dirToPlayer + strafe * 0.25f).normalized, enemy.EffectiveMoveSpeed, dt);
             }
-            else if (dist < 4.2f)
+            else if (dist < 3.4f)
             {
-                MoveAndFace(enemy, -dirToPlayer, enemy.EffectiveMoveSpeed * 0.65f, dt);
+                // Panicked backpedal + lateral evade when player closes in
+                float retreatMul = dist < 2.4f ? 1.15f : 0.72f;
+                MoveAndFace(enemy, (-dirToPlayer + strafe * 0.5f).normalized, enemy.EffectiveMoveSpeed * retreatMul, dt);
                 enemy.FacingDirection = dirToPlayer;
                 enemy.SetFacingX(dirToPlayer.x);
             }
             else
             {
+                // Lateral circling strafe at comfortable shooting distance
+                MoveAndFace(enemy, strafe, enemy.EffectiveMoveSpeed * 0.62f, dt);
                 enemy.FacingDirection = dirToPlayer;
                 enemy.SetFacingX(dirToPlayer.x);
             }
@@ -354,6 +416,11 @@ namespace BizarreBrigade.Gameplay
             if (enemy.TelegraphTimer > 0f)
             {
                 enemy.TelegraphTimer -= dt;
+                float totalFuse = enemy.AttackCooldown > 0.1f ? enemy.AttackCooldown : 0.85f;
+                float progress = 1f - Mathf.Clamp01(enemy.TelegraphTimer / totalFuse);
+                float swell = 1f + progress * 0.42f + Mathf.Sin(Time.time * 26f) * 0.06f;
+                enemy.transform.localScale = enemy.BaseScale * swell;
+
                 float blastRadius = enemy.ProjectileSpeed > 0.5f ? enemy.ProjectileSpeed : 2.6f;
                 float pulse = Mathf.PingPong(Time.time * 8f, 1f);
                 enemy.ShowTelegraphCircle(enemy.transform.position, blastRadius, Color.Lerp(new Color(1f, 0.28f, 0.12f, 0.9f), Color.white, pulse * 0.5f));
@@ -372,7 +439,13 @@ namespace BizarreBrigade.Gameplay
                 return;
             }
 
-            MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            // Frantic surge when close
+            float surge = dist < 4.5f ? 1.24f : 1.0f;
+            enemy.AnimPhase += dt * (dist < 4.5f ? 16f : 9f);
+            float jitter = 1f + Mathf.Sin(enemy.AnimPhase) * 0.09f;
+            MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed * surge, dt);
+            enemy.transform.localScale = new Vector3(enemy.BaseScale.x * jitter, enemy.BaseScale.y / jitter, 1f);
+
             if (dist <= 2.1f)
             {
                 enemy.TelegraphTimer = enemy.AttackCooldown > 0.1f ? enemy.AttackCooldown : 0.85f;
@@ -383,29 +456,46 @@ namespace BizarreBrigade.Gameplay
         {
             if (dist > 0.001f)
             {
-                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+                enemy.AnimPhase += dt * 4.0f;
+                float stomp = Mathf.Abs(Mathf.Sin(enemy.AnimPhase));
+                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed * (0.75f + 0.45f * stomp), dt);
             }
 
             enemy.ShootTimer -= dt;
             if (enemy.ShootTimer <= 0f)
             {
                 enemy.ShootTimer = enemy.AttackCooldown;
-                FireRadialBullets(enemy.transform.position, 4, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f);
+                float offsetDeg = (enemy.AttackStep % 2 == 0) ? 0f : 45f;
+                enemy.AttackStep++;
+                FireRadialBullets(enemy.transform.position, 4, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, offsetDeg);
             }
         }
 
         private void TickBoss(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
         {
+            bool enraged = enemy.CurrentHP <= enemy.MaxHP * 0.5f;
+            float speedMul = enraged ? 1.28f : 1.0f;
             if (dist > 0.001f)
             {
-                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+                Vector3 strafe = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * Mathf.Sin(Time.time * 0.9f + enemy.NoiseSeed);
+                Vector3 moveDir = (dirToPlayer + strafe * 0.32f).normalized;
+                MoveAndFace(enemy, moveDir, enemy.EffectiveMoveSpeed * speedMul, dt);
             }
 
             enemy.ShootTimer -= dt;
             if (enemy.ShootTimer <= 0f)
             {
-                enemy.ShootTimer = enemy.AttackCooldown;
-                FireRadialBullets(enemy.transform.position, 10, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f);
+                enemy.ShootTimer = enraged ? enemy.AttackCooldown * 0.72f : enemy.AttackCooldown;
+                if (enemy.AttackStep % 2 == 0)
+                {
+                    int ringCount = enraged ? 12 : 9;
+                    FireRadialBullets(enemy.transform.position, ringCount, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, enemy.AttackStep * 18f);
+                }
+                else
+                {
+                    FireFanBullets(enemy.transform.position, dirToPlayer, enraged ? 5 : 3, 52f, enemy.ProjectileSpeed * 1.15f, enemy.ContactDamage * 0.9f);
+                }
+                enemy.AttackStep++;
             }
         }
 
@@ -451,12 +541,24 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        private void FireRadialBullets(Vector3 origin, int count, float speed, float dmg)
+        private void FireRadialBullets(Vector3 origin, int count, float speed, float dmg, float angleOffsetDeg = 0f)
         {
             for (int i = 0; i < count; i++)
             {
-                float angle = (360f / count) * i * Mathf.Deg2Rad;
+                float angle = (angleOffsetDeg + (360f / count) * i) * Mathf.Deg2Rad;
                 SpawnEnemyBullet(origin, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f), speed, dmg);
+            }
+        }
+
+        private void FireFanBullets(Vector3 origin, Vector3 centerDir, int count, float totalSpreadDeg, float speed, float dmg)
+        {
+            float baseAngle = Mathf.Atan2(centerDir.y, centerDir.x) * Mathf.Rad2Deg;
+            float start = baseAngle - totalSpreadDeg * 0.5f;
+            float step = count > 1 ? totalSpreadDeg / (count - 1) : 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float rad = (start + step * i) * Mathf.Deg2Rad;
+                SpawnEnemyBullet(origin, new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f), speed, dmg);
             }
         }
 
