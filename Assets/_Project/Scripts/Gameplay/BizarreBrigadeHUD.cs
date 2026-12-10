@@ -402,25 +402,27 @@ namespace BizarreBrigade.Gameplay
             float baseX = 248f;
             float baseY = vh - 46f;
 
-            string dodgeTxt = _player.DodgeCooldownRemaining > 0.05f
-                ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
-                : (_player.HasCounterShotReady ? "[极限反击就绪!]" : "[右键/Shift] 闪避");
-            t.DrawPanel(new Rect(baseX, baseY, 152f, 32f), _player.DodgeCooldownRemaining <= 0.05f ? t.PillActiveStyle : t.RecessedStyle);
-            ProceduralUITheme.DrawShadowText(new Rect(baseX, baseY, 152f, 32f), dodgeTxt, t.BadgeTextStyle, _player.HasCounterShotReady ? ProceduralUITheme.CyanText : Color.white, Color.black);
+            string dodgeTxt = _player.HasCounterShotReady
+                ? "[左键/J] 闪避反击就绪!"
+                : (_player.DodgeCooldownRemaining > 0.05f
+                    ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
+                    : "[右键/Shift] 闪避");
+            t.DrawPanel(new Rect(baseX, baseY, 162f, 32f), (_player.DodgeCooldownRemaining <= 0.05f || _player.HasCounterShotReady) ? t.PillActiveStyle : t.RecessedStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(baseX, baseY, 162f, 32f), dodgeTxt, t.BadgeTextStyle, _player.HasCounterShotReady ? ProceduralUITheme.CyanText : Color.white, Color.black);
 
             string parryTxt = _player.ParryCooldownRemaining > 0.05f
                 ? $"[Space] 弹反 {_player.ParryCooldownRemaining:F1}s"
                 : "[Space] 弹反";
-            t.DrawPanel(new Rect(baseX + 160f, baseY, 118f, 32f), _player.ParryCooldownRemaining <= 0.05f ? t.PillGoldStyle : t.RecessedStyle);
-            ProceduralUITheme.DrawShadowText(new Rect(baseX + 160f, baseY, 118f, 32f), parryTxt, t.BadgeTextStyle, Color.white, Color.black);
+            t.DrawPanel(new Rect(baseX + 170f, baseY, 118f, 32f), _player.ParryCooldownRemaining <= 0.05f ? t.PillGoldStyle : t.RecessedStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(baseX + 170f, baseY, 118f, 32f), parryTxt, t.BadgeTextStyle, Color.white, Color.black);
 
             if (_player.CurrentLoneWolfBonus.EmptySlots > 0)
             {
                 string lwTxt = _player.CurrentLoneWolfBonus.IsPureSolo
                     ? $"孤狼单通 +{_player.CurrentLoneWolfBonus.DamagePctBonus * 100f:F0}%伤"
                     : $"空槽×{_player.CurrentLoneWolfBonus.EmptySlots} +{_player.CurrentLoneWolfBonus.DamagePctBonus * 100f:F0}%伤";
-                t.DrawPanel(new Rect(baseX + 286f, baseY, 146f, 32f), t.SlotPurpleStyle);
-                ProceduralUITheme.DrawShadowText(new Rect(baseX + 286f, baseY, 146f, 32f), lwTxt, t.BadgeTextStyle, new Color(0.92f, 0.84f, 1f), Color.black);
+                t.DrawPanel(new Rect(baseX + 296f, baseY, 146f, 32f), t.SlotPurpleStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(baseX + 296f, baseY, 146f, 32f), lwTxt, t.BadgeTextStyle, new Color(0.92f, 0.84f, 1f), Color.black);
             }
         }
 

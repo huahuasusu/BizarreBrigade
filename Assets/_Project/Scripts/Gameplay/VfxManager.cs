@@ -206,8 +206,21 @@ namespace BizarreBrigade.Gameplay
         public void SpawnTelegraphCross(Vector3 pos, Color color, float maxScale = 2.6f)
         {
             if (_crossStarSprite == null) return;
-            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * (maxScale * 0.25f), Vector3.one * maxScale, color, 0.24f, spinSpeed: 180f, sortingOrder: 11);
-            SpawnOverlay(_shockRingSprite, pos, 0f, Vector3.one * (maxScale * 0.55f), Vector3.one * 0.25f, new Color(color.r, color.g, color.b, 0.85f), 0.22f, spinSpeed: 0f, sortingOrder: 10);
+            // Blazing X-shaped glint (+45 deg) instead of circular ring
+            SpawnOverlay(_crossStarSprite, pos, 45f, Vector3.one * (maxScale * 0.28f), Vector3.one * maxScale, color, 0.28f, spinSpeed: 40f, sortingOrder: 11);
+            SpawnOverlay(_slashBeamSprite, pos, 45f, new Vector3(0.4f, 0.4f, 1f), new Vector3(maxScale * 1.15f, 0.9f, 1f), Color.white, 0.22f, spinSpeed: 0f, sortingOrder: 11);
+            SpawnOverlay(_slashBeamSprite, pos, -45f, new Vector3(0.4f, 0.4f, 1f), new Vector3(maxScale * 1.15f, 0.9f, 1f), color, 0.22f, spinSpeed: 0f, sortingOrder: 11);
+        }
+
+        public void SpawnDodgeCounterVfx(Vector3 pos, Vector2 dir, bool extreme)
+        {
+            float baseAngle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            Color primary = extreme ? new Color(0.28f, 0.96f, 1f, 1f) : new Color(0.65f, 0.96f, 1f, 1f);
+            Color accent = extreme ? new Color(1f, 0.88f, 0.26f, 1f) : Color.white;
+            SpawnOverlay(_slashBeamSprite, pos, baseAngle + 28f, new Vector3(0.9f, 0.6f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.35f, 1f), primary, 0.20f, spinSpeed: 0f, sortingOrder: 12);
+            SpawnOverlay(_slashBeamSprite, pos, baseAngle - 28f, new Vector3(0.9f, 0.6f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.35f, 1f), accent, 0.20f, spinSpeed: 0f, sortingOrder: 12);
+            SpawnShockwaveRing(pos, primary, 0.35f, extreme ? 4.2f : 2.8f, 0.24f);
+            SpawnBurst(pos, primary, extreme ? 14 : 8);
         }
 
         public void SpawnShockwaveRing(Vector3 pos, Color color, float startScale = 0.4f, float endScale = 3.8f, float duration = 0.28f)

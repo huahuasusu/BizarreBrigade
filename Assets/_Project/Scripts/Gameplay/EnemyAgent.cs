@@ -52,6 +52,7 @@ namespace BizarreBrigade.Gameplay
         private SpriteRenderer _sr;
         private MaterialPropertyBlock _mpb;
         private LineRenderer _telegraphLine;
+        private LineRenderer _telegraphLineB;
         private float _flashTimer;
         private float _slowTimer;
         private float _glowPhase;
@@ -184,9 +185,34 @@ namespace BizarreBrigade.Gameplay
             HideTelegraph();
         }
 
+        public void ShowTelegraphX(Vector3 center, float halfSize, Color color, float width = 0.16f)
+        {
+            EnsureTelegraphLines();
+            _telegraphLine.enabled = true;
+            _telegraphLine.loop = false;
+            _telegraphLine.positionCount = 2;
+            _telegraphLine.startWidth = width;
+            _telegraphLine.endWidth = width;
+            _telegraphLine.startColor = color;
+            _telegraphLine.endColor = color;
+            _telegraphLine.SetPosition(0, center + new Vector3(-halfSize, -halfSize, 0f));
+            _telegraphLine.SetPosition(1, center + new Vector3(halfSize, halfSize, 0f));
+
+            _telegraphLineB.enabled = true;
+            _telegraphLineB.loop = false;
+            _telegraphLineB.positionCount = 2;
+            _telegraphLineB.startWidth = width;
+            _telegraphLineB.endWidth = width;
+            _telegraphLineB.startColor = color;
+            _telegraphLineB.endColor = color;
+            _telegraphLineB.SetPosition(0, center + new Vector3(-halfSize, halfSize, 0f));
+            _telegraphLineB.SetPosition(1, center + new Vector3(halfSize, -halfSize, 0f));
+        }
+
         public void ShowTelegraphLine(Vector3 start, Vector3 end, Color color, float width = 0.14f)
         {
-            EnsureTelegraphLine();
+            EnsureTelegraphLines();
+            if (_telegraphLineB != null) _telegraphLineB.enabled = false;
             _telegraphLine.enabled = true;
             _telegraphLine.loop = false;
             _telegraphLine.positionCount = 2;
@@ -200,7 +226,8 @@ namespace BizarreBrigade.Gameplay
 
         public void ShowTelegraphCircle(Vector3 center, float circleRadius, Color color, float width = 0.10f)
         {
-            EnsureTelegraphLine();
+            EnsureTelegraphLines();
+            if (_telegraphLineB != null) _telegraphLineB.enabled = false;
             const int segments = 24;
             _telegraphLine.enabled = true;
             _telegraphLine.loop = true;
@@ -219,18 +246,31 @@ namespace BizarreBrigade.Gameplay
         public void HideTelegraph()
         {
             if (_telegraphLine != null) _telegraphLine.enabled = false;
+            if (_telegraphLineB != null) _telegraphLineB.enabled = false;
         }
 
-        private void EnsureTelegraphLine()
+        private void EnsureTelegraphLines()
         {
-            if (_telegraphLine != null) return;
-            var go = new GameObject("TelegraphLine");
-            go.transform.SetParent(transform);
-            go.transform.localPosition = Vector3.zero;
-            _telegraphLine = go.AddComponent<LineRenderer>();
-            _telegraphLine.useWorldSpace = true;
-            _telegraphLine.sortingOrder = 2;
-            _telegraphLine.material = new Material(Shader.Find("Sprites/Default"));
+            if (_telegraphLine == null)
+            {
+                var go = new GameObject("TelegraphLine");
+                go.transform.SetParent(transform);
+                go.transform.localPosition = Vector3.zero;
+                _telegraphLine = go.AddComponent<LineRenderer>();
+                _telegraphLine.useWorldSpace = true;
+                _telegraphLine.sortingOrder = 10;
+                _telegraphLine.material = new Material(Shader.Find("Sprites/Default"));
+            }
+            if (_telegraphLineB == null)
+            {
+                var goB = new GameObject("TelegraphLineB");
+                goB.transform.SetParent(transform);
+                goB.transform.localPosition = Vector3.zero;
+                _telegraphLineB = goB.AddComponent<LineRenderer>();
+                _telegraphLineB.useWorldSpace = true;
+                _telegraphLineB.sortingOrder = 10;
+                _telegraphLineB.material = new Material(Shader.Find("Sprites/Default"));
+            }
         }
 
         public bool ApplyDaze(float amount)

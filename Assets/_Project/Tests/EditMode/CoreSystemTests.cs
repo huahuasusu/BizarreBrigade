@@ -456,5 +456,39 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.AreEqual(ShopPurchaseResult.Success, merged);
             Assert.AreEqual(85, shop.Gold);
         }
+
+        [Test]
+        public void TC22_ActionCombatClock_ParrySlowAndDodgeMicroSlow_ScaleCorrectly()
+        {
+            var clock = new ActionCombatClock();
+
+            // Regular dodge micro-slow (0.28s, 0.45x enemy scale, full player dt)
+            clock.StartDodgeMicroSlow(duration: 0.28f, enemyScale: 0.45f);
+            Assert.AreEqual(0.45f, clock.EnemyTimeScale, 0.001f);
+            clock.Step(0.10f, out float dodgePlayerDt, out float dodgeEnemyDt);
+            Assert.AreEqual(0.10f, dodgePlayerDt, 0.001f);
+            Assert.AreEqual(0.045f, dodgeEnemyDt, 0.001f);
+
+            clock.Reset();
+
+            // Parry hitstop followed by parry cinematic slow-motion
+            clock.TriggerHitstop(0.09f);
+            clock.StartParrySlow(duration: 0.45f, enemyScale: 0.18f, playerScale: 0.52f);
+            Assert.IsTrue(clock.IsHitstopActive);
+            Assert.IsTrue(clock.IsParrySlowActive);
+
+            // Step past hitstop: player/enemy frozen during 0.09s hitstop
+            clock.Step(0.09f, out float freezeP, out float freezeE);
+            Assert.AreEqual(0f, freezeP, 0.001f);
+            Assert.AreEqual(0f, freezeE, 0.001f);
+            Assert.IsFalse(clock.IsHitstopActive);
+            Assert.IsTrue(clock.IsParrySlowActive);
+            Assert.AreEqual(0.18f, clock.EnemyTimeScale, 0.001f);
+
+            // Next step enters slow-motion (player 0.52x, enemy 0.18x)
+            clock.Step(0.10f, out float slowP, out float slowE);
+            Assert.AreEqual(0.052f, slowP, 0.001f);
+            Assert.AreEqual(0.018f, slowE, 0.001f);
+        }
     }
 }

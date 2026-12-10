@@ -530,7 +530,7 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(1, compMgr.Companions.Count);
             Assert.Greater(player.CurrentLoneWolfBonus.DamagePctBonus, 0f);
 
-            // 2. Spawn Boss nearby & test Extreme Evasion vs RedDodge threat
+            // 2. Spawn Boss nearby & test Extreme Evasion vs RedDodge threat + Left-Click Dodge Counter
             Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 600, speed: 2f, contactDmg: 10f, immediate: true, isBoss: true, bossName: "测试梦魇", forcePersonality: UnitPersonality.Steady));
             var boss = enemyMgr.ActiveBoss;
             Assert.NotNull(boss);
@@ -538,16 +538,34 @@ namespace BizarreBrigade.Tests.PlayMode
             boss.transform.position = player.transform.position + Vector3.right * 1.8f;
             boss.WarningKind = TelegraphWarningKind.RedDodge;
 
+            // Verify X-shaped telegraph lines activate instead of circular loop rings
+            boss.ShowTelegraphX(boss.transform.position, 0.8f, Color.red);
+            var lineA = boss.transform.Find("TelegraphLine")?.GetComponent<LineRenderer>();
+            var lineB = boss.transform.Find("TelegraphLineB")?.GetComponent<LineRenderer>();
+            Assert.NotNull(lineA);
+            Assert.NotNull(lineB);
+            Assert.IsTrue(lineA.enabled && lineB.enabled);
+            Assert.IsFalse(lineA.loop || lineB.loop);
+            Assert.AreEqual(2, lineA.positionCount);
+            Assert.AreEqual(2, lineB.positionCount);
+
             Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
             Assert.IsTrue(clock.IsBulletTimeActive);
-            Assert.AreEqual(0.35f, clock.EnemyTimeScale, 0.001f);
+            Assert.AreEqual(0.25f, clock.EnemyTimeScale, 0.001f);
             Assert.IsTrue(player.HasCounterShotReady);
+            Assert.IsTrue(player.IsExtremeDodgeCounterReady);
 
-            // 3. Parry YellowParry Boss triggers Hitstop + Daze + Companion Assist Launch
+            int hpBeforeCounter = boss.CurrentHP;
+            Assert.IsTrue(player.TryTriggerBump(Vector2.right));
+            Assert.Less(boss.CurrentHP, hpBeforeCounter);
+            Assert.IsFalse(player.HasCounterShotReady);
+
+            // 3. Parry YellowParry Boss triggers Hitstop + Parry Slow + Daze + Companion Assist Launch
             boss.WarningKind = TelegraphWarningKind.YellowParry;
             boss.TelegraphTimer = 0.5f;
             Assert.IsTrue(player.TryTriggerParry());
             Assert.IsTrue(clock.IsHitstopActive);
+            Assert.IsTrue(clock.IsParrySlowActive);
             Assert.Greater(boss.Daze.CurrentDaze, 0f);
             Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
 

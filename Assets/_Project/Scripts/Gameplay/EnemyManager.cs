@@ -535,8 +535,8 @@ namespace BizarreBrigade.Gameplay
             {
                 enemy.TelegraphTimer -= dt;
                 enemy.WarningKind = TelegraphWarningKind.YellowParry;
-                Vector3 pos = enemy.transform.position;
-                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.88f, 0.20f, 0.95f), 0.18f);
+                float pulse = 0.85f + 0.25f * Mathf.Sin(Time.unscaledTime * 24f);
+                enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.26f, 0.92f * pulse, Color.Lerp(new Color(1f, 0.84f, 0.16f, 1f), Color.white, 0.35f * (pulse - 0.8f)), 0.17f);
                 // Crouch & coil before dashing
                 enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 0.85f, enemy.BaseScale.y * 1.15f, 1f);
                 if (enemy.TelegraphTimer <= 0f)
@@ -554,9 +554,9 @@ namespace BizarreBrigade.Gameplay
             {
                 enemy.LockedActionDir = dirToPlayer;
                 enemy.WarningKind = TelegraphWarningKind.YellowParry;
-                enemy.TelegraphTimer = 0.65f;
+                enemy.TelegraphTimer = 0.72f;
                 enemy.SetFacingX(dirToPlayer.x);
-                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.22f, new Color(1f, 0.88f, 0.22f), 2.3f);
+                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.26f, new Color(1f, 0.88f, 0.22f), 2.5f);
                 AudioManager.Instance?.Play(SfxKind.ParryPrompt, 0.45f);
             }
         }
@@ -612,8 +612,8 @@ namespace BizarreBrigade.Gameplay
                 enemy.transform.localScale = enemy.BaseScale * swell;
 
                 float blastRadius = enemy.ProjectileSpeed > 0.5f ? enemy.ProjectileSpeed : 2.6f;
-                float pulse = Mathf.PingPong(Time.time * 8f, 1f);
-                enemy.ShowTelegraphCircle(enemy.transform.position, blastRadius, Color.Lerp(new Color(1f, 0.24f, 0.28f, 0.95f), Color.white, pulse * 0.45f));
+                float pulse = Mathf.PingPong(Time.unscaledTime * 8f, 1f);
+                enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.24f, 1.05f + pulse * 0.22f, Color.Lerp(new Color(1f, 0.20f, 0.26f, 1f), Color.white, pulse * 0.45f), 0.19f);
                 if (enemy.TelegraphTimer <= 0f)
                 {
                     enemy.WarningKind = TelegraphWarningKind.None;
@@ -658,7 +658,8 @@ namespace BizarreBrigade.Gameplay
             {
                 enemy.TelegraphTimer -= dt;
                 enemy.WarningKind = TelegraphWarningKind.YellowParry;
-                enemy.ShowTelegraphCircle(enemy.transform.position, enemy.Radius + 0.9f, new Color(1f, 0.84f, 0.22f, 0.92f));
+                float pulse = 0.85f + 0.25f * Mathf.Sin(Time.unscaledTime * 24f);
+                enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.30f, 1.15f * pulse, new Color(1f, 0.88f, 0.20f, 1f), 0.19f);
                 if (enemy.TelegraphTimer <= 0f)
                 {
                     enemy.WarningKind = TelegraphWarningKind.None;
@@ -711,10 +712,10 @@ namespace BizarreBrigade.Gameplay
             if (enemy.TelegraphTimer > 0f)
             {
                 enemy.TelegraphTimer -= dt;
+                float pulse = 0.85f + 0.25f * Mathf.Sin(Time.unscaledTime * 24f);
                 if (enemy.WarningKind == TelegraphWarningKind.YellowParry)
                 {
-                    Vector3 pos = enemy.transform.position;
-                    enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 6.8f), new Color(1f, 0.86f, 0.20f, 0.95f), 0.24f);
+                    enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.45f, 1.65f * pulse, new Color(1f, 0.88f, 0.20f, 1f), 0.24f);
                     if (enemy.TelegraphTimer <= 0f)
                     {
                         enemy.WarningKind = TelegraphWarningKind.None;
@@ -724,7 +725,7 @@ namespace BizarreBrigade.Gameplay
                 }
                 else
                 {
-                    enemy.ShowTelegraphCircle(enemy.transform.position, 3.6f, new Color(1f, 0.22f, 0.28f, 0.95f), 0.16f);
+                    enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.45f, 1.65f * pulse, new Color(1f, 0.22f, 0.28f, 1f), 0.24f);
                     if (enemy.TelegraphTimer <= 0f)
                     {
                         enemy.WarningKind = TelegraphWarningKind.None;
