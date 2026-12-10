@@ -656,7 +656,9 @@ namespace BizarreBrigade.Tests.PlayMode
             var buyRes = shop.TryPurchase(0, 0f, compMgr.Companions.Count, 6, player.CurrentHP, player.Stats.GetInt(StatType.MaxHP), out _, out _, currentWave: 1, canMergeExistingCompanion: compMgr.CanMergeCompanionWhenFull("comp_primitive"));
             Assert.AreEqual(ShopPurchaseResult.Success, buyRes);
             compMgr.ApplyPurchasedOffer(shop.GetSlot(0));
-            Assert.AreEqual(4, compMgr.Companions.Count);
+            Assert.AreEqual(5, compMgr.Companions.Count);
+            Assert.AreEqual(1, compMgr.GetOwnedCopyCount("comp_primitive", 2));
+            Assert.AreEqual(0, compMgr.GetOwnedCopyCount("comp_primitive", 1));
 
             // 2. Elemental Anomaly + Disorder triggers cleanly on live enemy
             Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 500, speed: 0.1f, contactDmg: 2f, immediate: true, forcePersonality: UnitPersonality.Steady));
