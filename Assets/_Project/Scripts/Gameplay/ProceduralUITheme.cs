@@ -50,6 +50,7 @@ namespace BizarreBrigade.Gameplay
         public GUIStyle PillActiveStyle { get; private set; }
         public GUIStyle PillGoldStyle { get; private set; }
         public GUIStyle PillPurpleStyle { get; private set; }
+        public GUIStyle ScoreCapsuleStyle { get; private set; }
 
         public GUIStyle ButtonStyle { get; private set; }
         public GUIStyle PrimaryButtonStyle { get; private set; }
@@ -74,6 +75,11 @@ namespace BizarreBrigade.Gameplay
         private Texture2D _barTrackTex;
         private Texture2D _barFillTex;
         private Texture2D _screwTex;
+        private Texture2D _circleRingTex;
+        private Texture2D _circleBgTex;
+        private Texture2D _hpCapsuleTrackTex;
+        private Texture2D _hpCapsuleFillTex;
+        private GUIStyle _hpCapsuleTrackStyle;
         private readonly Dictionary<Color32, GUIStyle> _roundedBadgeStyleCache = new Dictionary<Color32, GUIStyle>();
         private readonly List<Texture2D> _ownedTextures = new List<Texture2D>();
         private bool _initialized;
@@ -203,6 +209,21 @@ namespace BizarreBrigade.Gameplay
             PillGoldStyle = MakeBoxStyle(pillGoldTex, new RectOffset(rPill, rPill, rPill, rPill));
             PillPurpleStyle = MakeBoxStyle(pillPurpleTex, new RectOffset(rPill, rPill, rPill, rPill));
 
+            Texture2D scoreCapsuleTex = MakeRounded9Slice(32, 28, 13, 2.2f,
+                new Color(0.16f, 0.11f, 0.30f, 0.94f),
+                new Color(0.11f, 0.08f, 0.22f, 0.96f),
+                SlotPurpleBorder,
+                new Color(1f, 1f, 1f, 0.08f));
+            ScoreCapsuleStyle = MakeBoxStyle(scoreCapsuleTex, new RectOffset(13, 13, 13, 13));
+
+            _hpCapsuleTrackTex = MakeRounded9Slice(32, 28, 13, 2.2f,
+                new Color(0.22f, 0.08f, 0.14f, 0.96f),
+                new Color(0.14f, 0.05f, 0.10f, 0.98f),
+                SlotPurpleBorder,
+                Color.clear);
+            _hpCapsuleTrackStyle = MakeBoxStyle(_hpCapsuleTrackTex, new RectOffset(13, 13, 13, 13));
+            _hpCapsuleFillTex = MakeGlossyBarTexture(28, 28, 10);
+
             ButtonStyle = MakeButtonStyle(
                 new Color(0.14f, 0.17f, 0.27f, 0.98f), new Color(0.10f, 0.12f, 0.20f, 0.98f), new Color(0.28f, 0.34f, 0.50f, 1f),
                 new Color(0.19f, 0.24f, 0.36f, 1.00f), new Color(0.13f, 0.17f, 0.27f, 1.00f), SlotSelectedBorder,
@@ -310,6 +331,32 @@ namespace BizarreBrigade.Gameplay
             screw.Apply();
             _screwTex = screw;
             _ownedTextures.Add(screw);
+
+            // Circular purple-bordered avatar frame & dark navy fill (64x64 smooth AA)
+            const int cs = 64;
+            _circleBgTex = new Texture2D(cs, cs, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+            _circleRingTex = new Texture2D(cs, cs, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+            float cc = (cs - 1) * 0.5f;
+            float outerR = cs * 0.47f;
+            float innerR = outerR - 3.2f;
+            for (int y = 0; y < cs; y++)
+            {
+                for (int x = 0; x < cs; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(cc, cc));
+                    float bgA = Mathf.Clamp01(innerR + 0.8f - d);
+                    _circleBgTex.SetPixel(x, y, new Color(0.11f, 0.14f, 0.23f, 0.96f * bgA));
+
+                    float ringOuter = Mathf.Clamp01(outerR + 0.8f - d);
+                    float ringInner = Mathf.Clamp01(d - (innerR - 0.6f));
+                    float ringA = Mathf.Min(ringOuter, ringInner);
+                    _circleRingTex.SetPixel(x, y, new Color(SlotPurpleBorder.r, SlotPurpleBorder.g, SlotPurpleBorder.b, ringA));
+                }
+            }
+            _circleBgTex.Apply();
+            _circleRingTex.Apply();
+            _ownedTextures.Add(_circleBgTex);
+            _ownedTextures.Add(_circleRingTex);
         }
 
         public Texture2D GetCurrencyIconTexture(string currencyId)
@@ -378,6 +425,47 @@ namespace BizarreBrigade.Gameplay
             }
 
             GUI.Box(rect, GUIContent.none, style);
+        }
+
+        public void DrawCircularAvatar(Rect rect, Texture portraitTex)
+        {
+            EnsureInitialized();
+            if (_circleBgTex != null) GUI.DrawTexture(rect, _circleBgTex);
+            if (portraitTex != null)
+            {
+                float pad = rect.width * 0.14f;
+                GUI.DrawTexture(new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height - pad * 2f), portraitTex, ScaleMode.ScaleToFit, true);
+            }
+            if (_circleRingTex != null) GUI.DrawTexture(rect, _circleRingTex);
+        }
+
+        public void DrawCapsuleHPBar(Rect rect, float ratio, string text, bool lowHp = false)
+        {
+            EnsureInitialized();
+            ratio = Mathf.Clamp01(ratio);
+
+            GUI.Box(rect, GUIContent.none, _hpCapsuleTrackStyle);
+
+            if (ratio > 0.005f)
+            {
+                float innerW = Mathf.Max(14f, (rect.width - 6f) * ratio);
+                Rect fillRect = new Rect(rect.x + 3f, rect.y + 3f, innerW, rect.height - 6f);
+                Color prev = GUI.color;
+                Color tint = lowHp ? new Color(0.98f, 0.24f, 0.30f, 1f) : new Color(0.92f, 0.24f, 0.36f, 1f);
+                if (lowHp)
+                {
+                    float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 8f);
+                    tint = new Color(tint.r * pulse, tint.g * pulse, tint.b * pulse, 1f);
+                }
+                GUI.color = tint;
+                GUI.DrawTexture(fillRect, _hpCapsuleFillTex, ScaleMode.StretchToFill, true);
+                GUI.color = prev;
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                DrawOutlinedText(rect, text, NumericCenterStyle, Color.white, Color.black, 1.5f);
+            }
         }
 
         public void DrawFramedSpriteBadge(Rect rect, Texture tex, Color accentColor, Color bgColor = default)

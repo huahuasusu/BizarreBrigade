@@ -60,6 +60,36 @@ namespace BizarreBrigade.Gameplay
     public static class RuntimeSpriteFactory
     {
         private static readonly Dictionary<PixelSpriteKind, Sprite> Cache = new Dictionary<PixelSpriteKind, Sprite>();
+        private static readonly Dictionary<PixelSpriteKind, Texture2D> PortraitCache = new Dictionary<PixelSpriteKind, Texture2D>();
+
+        public static Texture2D GetPortraitTexture(PixelSpriteKind kind)
+        {
+            if (PortraitCache.TryGetValue(kind, out Texture2D cached) && cached != null) return cached;
+
+            string resourcePath = kind switch
+            {
+                PixelSpriteKind.Hero => "Sprites/Heroes/Hero_AGong_Portrait",
+                PixelSpriteKind.HeroDaiDai => "Sprites/Heroes/Hero_DaiDai_Portrait",
+                PixelSpriteKind.HeroCardKing => "Sprites/Heroes/Hero_CardKing_Portrait",
+                PixelSpriteKind.HeroThunder => "Sprites/Heroes/Hero_ThunderRanger_Portrait",
+                _ => null
+            };
+
+            if (!string.IsNullOrEmpty(resourcePath))
+            {
+                Texture2D loaded = Resources.Load<Texture2D>(resourcePath);
+                if (loaded != null)
+                {
+                    loaded.filterMode = FilterMode.Bilinear;
+                    PortraitCache[kind] = loaded;
+                    return loaded;
+                }
+            }
+
+            Texture2D fallback = GetPixelSprite(kind)?.texture;
+            if (fallback != null) PortraitCache[kind] = fallback;
+            return fallback;
+        }
 
         public static Sprite CreateCircleSprite(int size, Color color)
         {
@@ -83,6 +113,27 @@ namespace BizarreBrigade.Gameplay
         public static Sprite GetPixelSprite(PixelSpriteKind kind)
         {
             if (Cache.TryGetValue(kind, out Sprite cached) && cached != null) return cached;
+
+            string heroResource = kind switch
+            {
+                PixelSpriteKind.Hero => "Sprites/Heroes/Hero_AGong",
+                PixelSpriteKind.HeroDaiDai => "Sprites/Heroes/Hero_DaiDai",
+                PixelSpriteKind.HeroCardKing => "Sprites/Heroes/Hero_CardKing",
+                PixelSpriteKind.HeroThunder => "Sprites/Heroes/Hero_ThunderRanger",
+                _ => null
+            };
+            if (!string.IsNullOrEmpty(heroResource))
+            {
+                Texture2D heroTex = Resources.Load<Texture2D>(heroResource);
+                if (heroTex != null)
+                {
+                    heroTex.filterMode = FilterMode.Bilinear;
+                    Sprite custom = Sprite.Create(heroTex, new Rect(0, 0, heroTex.width, heroTex.height), new Vector2(0.5f, 0.5f), 205f);
+                    Cache[kind] = custom;
+                    return custom;
+                }
+            }
+
             Sprite created = BuildPixelSprite(kind);
             Cache[kind] = created;
             return created;
