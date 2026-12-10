@@ -8,6 +8,7 @@ namespace BizarreBrigade.Gameplay
         Hero,
         HeroDaiDai,
         HeroCardKing,
+        HeroThunder,
         EnemySlime,
         EnemyCharger,
         EnemyShooter,
@@ -93,74 +94,93 @@ namespace BizarreBrigade.Gameplay
             {
                 PixelSpriteKind.Hero => FromPattern(new[]
                 {
-                    "....GGGGGGGG....",
-                    "...GLLLLLLLLG...",
-                    "..GLLLLLLLLLLG..",
+                    "....WWWWWWWW....",
                     "..WWWWWWWWWWWW..",
-                    "..WWWWWWWWWWWW..",
-                    "..WWBWWWWWWBWW..",
-                    "..WWBWWWWWWBWW..",
-                    "..WWWWPPPPWWWW..",
-                    "..WWWWWWWWWWWW..",
-                    "...WWWWWWWWWW...",
-                    "...BBBBBBBBBB...",
-                    "...BBBBBBBBBB...",
-                    "....BB....BB....",
+                    ".WWWWWWWWWWWWWW.",
+                    ".WWSSSSSSSSSSWW.",
+                    "..SSOOOOOOOOSS..",
+                    "..SOOSSSSSSSOOS.",
+                    "..SOKSSSSSSSKOS.",
+                    "..SOOOOOOOOOOOS.",
+                    "...SSSPPPPSSSS..",
+                    "...SSSSSSSSSS...",
+                    "...BBBWWWWBBB...",
+                    "..BBBBWWWWBBBB..",
+                    "..BBBBBBBBBBBB..",
                     "....BB....BB...."
                 }, new Dictionary<char, Color>
                 {
-                    ['G'] = new Color(0.25f, 0.75f, 0.35f),
-                    ['L'] = new Color(0.55f, 0.95f, 0.45f),
-                    ['W'] = new Color(0.95f, 0.98f, 0.92f),
-                    ['B'] = new Color(0.12f, 0.15f, 0.22f),
-                    ['P'] = new Color(1.0f, 0.55f, 0.6f)
+                    ['W'] = new Color(0.97f, 0.94f, 0.88f), // fluffy cream-white hair
+                    ['S'] = new Color(0.99f, 0.84f, 0.72f), // warm face
+                    ['O'] = new Color(0.76f, 0.42f, 0.22f), // round glasses frame
+                    ['K'] = new Color(0.14f, 0.12f, 0.16f), // dot eyes
+                    ['P'] = new Color(0.95f, 0.56f, 0.54f), // smile / blush
+                    ['B'] = new Color(0.28f, 0.52f, 0.82f)  // overalls
                 }, 16f),
 
                 PixelSpriteKind.HeroDaiDai => FromPattern(new[]
                 {
-                    ".....YY..YY.....",
-                    "....YYYYYYYY....",
-                    ".....RRRRRR.....",
-                    "...OOOOOOOOOO...",
-                    "..OOOOOOOOOOOO..",
-                    ".OOOOOOOOOOOOOO.",
-                    ".OOOBBOOOOBBOOO.",
-                    ".OOOBBOOOOBBOOO.",
-                    ".OOOOOOPPPPOOOO.",
-                    ".OOOOOOOOOOOOOO.",
-                    "..OOOOOOOOOOOO..",
-                    "...OOOOOOOOOO...",
-                    "....OO....OO...."
+                    "......WWWW......",
+                    ".....WWWWWW.....",
+                    "......YYYY......",
+                    "...WWWWWWWWWW...",
+                    "..WWWWWWWWWWWW..",
+                    ".WWWWWWWWWWWWWW.",
+                    ".WWWWWWWWWWWWWW.",
+                    ".WWKKWWWWWWKKWW.",
+                    ".WWWWWWKKWWWWWW.",
+                    ".WWWWWKKKKWWWWW.",
+                    ".WWWWWWWWWWWWWW.",
+                    "..WWWWWWWWWWWW..",
+                    "...WWWWWWWWWW..."
                 }, new Dictionary<char, Color>
                 {
-                    ['Y'] = new Color(0.98f, 0.85f, 0.35f),
-                    ['R'] = new Color(0.92f, 0.24f, 0.28f),
-                    ['O'] = new Color(0.92f, 0.66f, 0.28f),
-                    ['B'] = new Color(0.14f, 0.12f, 0.16f),
-                    ['P'] = new Color(1.0f, 0.58f, 0.62f)
+                    ['W'] = new Color(0.96f, 0.96f, 0.97f), // plump coin pouch
+                    ['Y'] = new Color(0.95f, 0.76f, 0.22f), // golden tie string
+                    ['K'] = new Color(0.16f, 0.16f, 0.20f)  // cute minimal symbol face
                 }, 15f),
 
                 PixelSpriteKind.HeroCardKing => FromPattern(new[]
                 {
                     "..YY..YYYY..YY..",
+                    "..YYYYRYYYRYTY..",
                     "..YYYYYYYYYYYY..",
-                    "..YYYYYYYYYYYY..",
-                    "..WWWWWWWWWWWW..",
-                    "..WWBWWWWWWBWW..",
+                    "...WWWWWWWWWW...",
+                    "..WWBBWWWWBBWW..",
                     "..WWWWWWWWWWWW..",
                     "..WWWRRRRRRWWW..",
+                    "..BBBBBRRBBBBB..",
+                    ".BBBBBYYYYBBBBB.",
+                    ".RRRRRRRRRRRRRR.",
+                    "..BBBBBBBBBBBB..",
+                    "....BB....BB...."
+                }, new Dictionary<char, Color>
+                {
+                    ['Y'] = new Color(1f, 0.80f, 0.20f),
+                    ['T'] = new Color(1f, 0.92f, 0.45f),
+                    ['W'] = new Color(0.96f, 0.96f, 0.98f),
+                    ['B'] = new Color(0.20f, 0.34f, 0.74f),
+                    ['R'] = new Color(0.88f, 0.20f, 0.28f)
+                }, 15f),
+
+                PixelSpriteKind.HeroThunder => FromPattern(new[]
+                {
+                    "......YY........",
+                    ".....YYY........",
+                    "....YYYY........",
+                    "...PPPPPPPPPP...",
                     "..PPPPPPPPPPPP..",
-                    ".PPPPYYYYYYPPPP.",
-                    ".PPPPPPPPPPPPPP.",
+                    "..PPYYPPPPYYPP..",
+                    "..PPYYPPPPYYPP..",
                     "..PPPPPPPPPPPP..",
+                    "..PPPPPYYPPPPP..",
+                    "..PPPPPPPPPPPP..",
+                    "...PPPPPPPPPP...",
                     "....PP....PP...."
                 }, new Dictionary<char, Color>
                 {
-                    ['Y'] = new Color(1f, 0.84f, 0.22f),
-                    ['W'] = new Color(0.96f, 0.96f, 0.98f),
-                    ['B'] = new Color(0.14f, 0.12f, 0.22f),
-                    ['R'] = new Color(0.90f, 0.20f, 0.28f),
-                    ['P'] = new Color(0.48f, 0.24f, 0.78f)
+                    ['P'] = new Color(0.76f, 0.32f, 0.96f), // quirky purple ZiZi-style blob
+                    ['Y'] = new Color(1.00f, 0.88f, 0.24f)  // bright yellow spark eyes & horn
                 }, 15f),
 
                 PixelSpriteKind.EnemySlime => FromPattern(new[]

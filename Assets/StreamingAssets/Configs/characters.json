@@ -57,7 +57,7 @@
       "id": "ThunderRanger",
       "displayName": "雷电行者 (模块示范)",
       "subtitle": "积木示范角色：自带连锁闪电 + 击杀叠伤 + 产晶核",
-      "spriteKind": "Hero",
+      "spriteKind": "HeroThunder",
       "colorHex": "#C86BFF",
       "disableAutoAttack": false,
       "shareStatsToCompanions": false,

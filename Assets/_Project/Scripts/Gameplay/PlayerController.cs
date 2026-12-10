@@ -166,8 +166,8 @@ namespace BizarreBrigade.Gameplay
 
             _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(kind);
             _baseColor = (cfg != null && ColorUtility.TryParseHtmlString(cfg.colorHex, out var tint)) ? tint : Color.white;
-            // Keep existing 3 classic sprites full brightness white unless a custom color tint is desired for custom roles
-            if (cfg == null || cfg.id == "AGong" || cfg.id == "DaiDai" || cfg.id == "CardKing") _baseColor = Color.white;
+            // Keep dedicated pixel-art sprites at full palette fidelity unless tinting a generic fallback Hero sprite
+            if (cfg == null || kind != PixelSpriteKind.Hero || cfg.id == "AGong") _baseColor = Color.white;
             _sr.color = _baseColor;
         }
 
