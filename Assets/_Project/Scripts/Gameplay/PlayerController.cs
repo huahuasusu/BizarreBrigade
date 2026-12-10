@@ -359,32 +359,18 @@ namespace BizarreBrigade.Gameplay
             bool pointerBlocked = IsPointerBlockedByUI != null && IsPointerBlockedByUI();
             if (Input.GetKeyDown(KeyCode.J) || (!pointerBlocked && Input.GetMouseButtonDown(0)))
             {
-                Vector2? aimDir = (!pointerBlocked && Input.GetMouseButtonDown(0)) ? GetMouseAimDirection() : null;
-                TryTriggerBump(aimDir);
+                TryTriggerBump();
             }
 
             if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift) || (!pointerBlocked && Input.GetMouseButtonDown(1)))
             {
-                Vector2? aimDir = (!pointerBlocked && Input.GetMouseButtonDown(1)) ? GetMouseAimDirection() : null;
-                TryTriggerDodge(aimDir);
+                TryTriggerDodge();
             }
 
             if (Input.GetKeyDown(KeyCode.Space))
             {
                 TryTriggerParry();
             }
-        }
-
-        private Vector2? GetMouseAimDirection()
-        {
-            Camera cam = Camera.main;
-            if (cam == null) return null;
-            Vector3 screenPos = Input.mousePosition;
-            screenPos.z = Mathf.Abs(cam.transform.position.z - transform.position.z);
-            Vector3 worldPos = cam.ScreenToWorldPoint(screenPos);
-            worldPos.z = 0f;
-            Vector2 delta = (Vector2)(worldPos - transform.position);
-            return delta.sqrMagnitude > 0.02f ? delta.normalized : (Vector2?)null;
         }
 
         public bool TryTriggerBump(Vector2? explicitDir = null)
