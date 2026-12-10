@@ -35,6 +35,7 @@ namespace BizarreBrigade.Gameplay
             public float FrontDamageReduction;
             public float AttackCooldown;
             public float ProjectileSpeed;
+            public UnitPersonality Personality;
             public GameObject Marker;
         }
 
@@ -60,6 +61,8 @@ namespace BizarreBrigade.Gameplay
         private Material _hitFlashMat;
         private PlayerController _player;
         private DropManager _dropManager;
+        private ProjectileManager _projectileManager;
+        private bool _friendlyBossTriggeredThisRun;
 
         public IReadOnlyList<EnemyAgent> ActiveEnemies => _activeEnemies;
         public int ActiveCount => _activeEnemies.Count;
@@ -67,10 +70,17 @@ namespace BizarreBrigade.Gameplay
         public event Action<bool> OnEnemyKilled; // param: isBoss
         public event Action<EnemyAgent> OnEnemyDefeated;
 
-        public void Initialize(PlayerController player, DropManager dropManager)
+        public void ResetRunPersonalityCounters()
+        {
+            _friendlyBossTriggeredThisRun = false;
+        }
+
+        public void Initialize(PlayerController player, DropManager dropManager, ProjectileManager projectileManager = null)
         {
             _player = player;
             _dropManager = dropManager;
+            _projectileManager = projectileManager;
+            _friendlyBossTriggeredThisRun = false;
             _warningSprite = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.SpawnWarning);
             _enemyBulletSprite = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.EnemyOrb);
             Shader flashShader = Resources.Load<Shader>("Shaders/SpriteHitFlash") ?? Shader.Find("BizarreBrigade/SpriteHitFlash");
@@ -104,9 +114,12 @@ namespace BizarreBrigade.Gameplay
                 maxSize: MaxActiveEnemies);
         }
 
-        public bool SpawnFromConfig(EnemyConfigDto cfg, int wave, bool immediate = false, string bossNameOverride = null, bool? forceDiamond = null)
+        public bool TrySpawnFromConfig(EnemyConfigDto cfg, int wave, bool immediate = false, string bossNameOverride = null, bool? forceDiamond = null, UnitPersonality? forcePersonality = null)
+            => SpawnFromConfig(cfg, wave, immediate, bossNameOverride, forceDiamond, forcePersonality);
+
+        public bool SpawnFromConfig(EnemyConfigDto cfg, int wave, bool immediate = false, string bossNameOverride = null, bool? forceDiamond = null, UnitPersonality? forcePersonality = null)
         {
-            if (cfg == null) return TrySpawnAroundPlayer(immediate: immediate, forceDiamond: forceDiamond);
+            if (cfg == null) return TrySpawnAroundPlayer(immediate: immediate, forceDiamond: forceDiamond, forcePersonality: forcePersonality);
 
             EnemyArchetype archetype = Enum.TryParse<EnemyArchetype>(cfg.archetype, out var a) ? a : EnemyArchetype.Slime;
             PixelSpriteKind spriteKind = Enum.TryParse<PixelSpriteKind>(cfg.spriteKind, out var s) ? s : PixelSpriteKind.EnemySlime;
@@ -129,10 +142,11 @@ namespace BizarreBrigade.Gameplay
                 bountyDiamonds: cfg.bountyDiamonds,
                 frontDamageReduction: cfg.frontDamageReduction,
                 attackCooldown: cfg.attackCooldown,
-                projectileSpeed: cfg.projectileSpeed);
+                projectileSpeed: cfg.projectileSpeed,
+                forcePersonality: forcePersonality);
         }
 
-        public bool TrySpawnAroundPlayer(int hp = 25, float speed = 2.4f, float contactDmg = 8f, bool immediate = false, bool isBoss = false, string bossName = "暗影梦魇", bool? forceDiamond = null)
+        public bool TrySpawnAroundPlayer(int hp = 25, float speed = 2.4f, float contactDmg = 8f, bool immediate = false, bool isBoss = false, string bossName = "暗影梦魇", bool? forceDiamond = null, UnitPersonality? forcePersonality = null)
         {
             return TrySpawnInternal(
                 hp: hp,
@@ -150,18 +164,31 @@ namespace BizarreBrigade.Gameplay
                 bountyDiamonds: isBoss ? 2 : 0,
                 frontDamageReduction: 0f,
                 attackCooldown: 1.7f,
-                projectileSpeed: 5.8f);
+                projectileSpeed: 5.8f,
+                forcePersonality: forcePersonality);
         }
 
         private bool TrySpawnInternal(
             int hp, float speed, float contactDmg, bool immediate, bool isBoss, string bossName, bool? forceDiamond,
             EnemyArchetype archetype, PixelSpriteKind spriteKind, float radius, float scale,
-            int rewardScore, int bountyDiamonds, float frontDamageReduction, float attackCooldown, float projectileSpeed)
+            int rewardScore, int bountyDiamonds, float frontDamageReduction, float attackCooldown, float projectileSpeed,
+            UnitPersonality? forcePersonality = null)
         {
             if (_activeEnemies.Count + _pendingSpawns.Count >= MaxActiveEnemies || _player == null || enemyPrefab == null)
                 return false;
 
             bool carriesDiamond = !isBoss && (forceDiamond ?? (bountyDiamonds > 0 || Random.value < 0.08f));
+            bool allowKind = forcePersonality.HasValue || (!immediate && !carriesDiamond);
+            UnitPersonality personality = forcePersonality ?? UnitPersonalitySystem.RollEnemyPersonality(
+                isBoss: isBoss,
+                allowKindHearted: allowKind,
+                activeFriendlyCount: CountActiveFriendlyRegular(),
+                friendlyBossTriggeredThisRun: _friendlyBossTriggeredThisRun);
+            if (personality == UnitPersonality.KindHearted && isBoss)
+            {
+                _friendlyBossTriggeredThisRun = true;
+            }
+
             Vector2 offset = Random.insideUnitCircle.normalized * spawnRadius;
             Vector3 pos = ArenaBounds.ClampPlayable(_player.transform.position + (Vector3)offset);
 
@@ -184,6 +211,7 @@ namespace BizarreBrigade.Gameplay
                 FrontDamageReduction = frontDamageReduction,
                 AttackCooldown = attackCooldown,
                 ProjectileSpeed = projectileSpeed,
+                Personality = personality,
                 Marker = null
             };
 
@@ -211,9 +239,31 @@ namespace BizarreBrigade.Gameplay
             enemy.ResetState(
                 p.HP, p.Speed, p.ContactDamage, p.IsBoss, p.BossName, p.CarriesDiamond,
                 p.Archetype, p.SpriteKind, p.Radius, p.Scale, p.RewardScore, p.BountyDiamonds,
-                p.FrontDamageReduction, p.AttackCooldown, p.ProjectileSpeed);
+                p.FrontDamageReduction, p.AttackCooldown, p.ProjectileSpeed, p.Personality);
             _activeEnemies.Add(enemy);
             if (p.IsBoss) ActiveBoss = enemy;
+
+            if (p.Personality == UnitPersonality.KindHearted)
+            {
+                string tag = p.IsBoss ? "善良 Boss 助阵!" : "善良小怪 助阵!";
+                FloatingTextManager.Instance?.SpawnText(p.Position + Vector3.up * 0.9f, tag, new Color(1f, 0.62f, 0.88f), isBig: true);
+                VfxManager.Instance?.SpawnBurst(p.Position, new Color(1f, 0.62f, 0.88f), p.IsBoss ? 14 : 7);
+            }
+        }
+
+        private int CountActiveFriendlyRegular()
+        {
+            int count = 0;
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent e = _activeEnemies[i];
+                if (!e.IsDead && !e.IsBoss && e.IsFriendlyKind) count++;
+            }
+            for (int i = 0; i < _pendingSpawns.Count; i++)
+            {
+                if (!_pendingSpawns[i].IsBoss && _pendingSpawns[i].Personality == UnitPersonality.KindHearted) count++;
+            }
+            return count;
         }
 
         public void Tick(float dt)
@@ -241,6 +291,12 @@ namespace BizarreBrigade.Gameplay
                 }
 
                 enemy.TickVisual(dt);
+                if (enemy.IsFriendlyKind)
+                {
+                    TickFriendlyAlly(enemy, playerPos, dt);
+                    continue;
+                }
+
                 Vector3 toPlayer = playerPos - enemy.transform.position;
                 float distSq = toPlayer.sqrMagnitude;
                 float dist = distSq > 0.0001f ? Mathf.Sqrt(distSq) : 0f;
@@ -303,9 +359,12 @@ namespace BizarreBrigade.Gameplay
             {
                 enemy.BehaviorTimer = Random.Range(2.4f, 4.8f);
                 if (Random.value < 0.35f) enemy.StrafeSign = -enemy.StrafeSign;
-                if (Random.value < 0.25f)
+                float pauseChance = Mathf.Clamp01(0.25f + enemy.Profile.PauseChanceBonus);
+                if (Random.value < pauseChance)
                 {
-                    enemy.RecoverTimer = Random.Range(0.18f, 0.36f);
+                    enemy.RecoverTimer = enemy.Personality == UnitPersonality.Slacker
+                        ? Random.Range(0.35f, 0.72f)
+                        : Random.Range(0.18f, 0.36f);
                     return;
                 }
             }
@@ -314,7 +373,7 @@ namespace BizarreBrigade.Gameplay
             float hopPulse = Mathf.Abs(Mathf.Sin(enemy.AnimPhase));
             float speedMul = 0.58f + 0.72f * hopPulse;
             Vector3 perp = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * enemy.StrafeSign;
-            float weave = Mathf.Sin(Time.time * 2.1f + enemy.NoiseSeed) * 0.34f;
+            float weave = Mathf.Sin(Time.time * 2.1f + enemy.NoiseSeed) * 0.34f * enemy.Profile.CurveDriftMultiplier;
             Vector3 moveDir = (dirToPlayer + perp * weave).normalized;
 
             MoveAndFace(enemy, moveDir, enemy.EffectiveMoveSpeed * speedMul, dt);
@@ -382,12 +441,13 @@ namespace BizarreBrigade.Gameplay
                 if (Random.value < 0.6f) enemy.StrafeSign = -enemy.StrafeSign;
             }
 
+            float panicThreshold = Mathf.Clamp(3.4f + enemy.Profile.RetreatBias * 2.0f, 2.5f, 4.6f);
             Vector3 strafe = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * enemy.StrafeSign;
             if (dist > 7.2f)
             {
                 MoveAndFace(enemy, (dirToPlayer + strafe * 0.25f).normalized, enemy.EffectiveMoveSpeed, dt);
             }
-            else if (dist < 3.4f)
+            else if (dist < panicThreshold)
             {
                 // Panicked backpedal + lateral evade when player closes in
                 float retreatMul = dist < 2.4f ? 1.15f : 0.72f;
@@ -509,7 +569,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _activeEnemies.Count; i++)
             {
                 EnemyAgent other = _activeEnemies[i];
-                if (other == deadBomber || other.IsDead) continue;
+                if (other == deadBomber || other.IsDead || other.IsFriendlyKind) continue;
                 if ((other.transform.position - center).sqrMagnitude <= radiusSq)
                 {
                     other.TakeDamage(blastDamage, center);
@@ -617,7 +677,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _activeEnemies.Count; i++)
             {
                 EnemyAgent e = _activeEnemies[i];
-                if (e.IsDead) continue;
+                if (e.IsDead || e.IsFriendlyKind) continue;
                 float dSq = (e.transform.position - origin).sqrMagnitude;
                 if (dSq < bestDistSq)
                 {
@@ -626,6 +686,107 @@ namespace BizarreBrigade.Gameplay
                 }
             }
             return best;
+        }
+
+        private void TickFriendlyAlly(EnemyAgent ally, Vector3 playerPos, float dt)
+        {
+            ally.HideTelegraph();
+            ally.FriendlyAttackTimer -= dt;
+            ally.AnimPhase += dt * 7.5f;
+            float hop = Mathf.Sin(ally.AnimPhase) * 0.06f;
+            ally.transform.localScale = new Vector3(ally.BaseScale.x * (1f - hop), ally.BaseScale.y * (1f + hop), 1f);
+
+            EnemyAgent target = FindNearestEnemy(ally.transform.position, 14f);
+            if (target == null)
+            {
+                Vector3 toPlayer = playerPos - ally.transform.position;
+                float pDist = toPlayer.magnitude;
+                if (pDist > 3.2f)
+                {
+                    MoveAndFace(ally, toPlayer / pDist, ally.EffectiveMoveSpeed, dt);
+                }
+                return;
+            }
+
+            Vector3 toTarget = target.transform.position - ally.transform.position;
+            float dist = toTarget.magnitude;
+            Vector3 dir = dist > 0.02f ? toTarget / dist : Vector3.right;
+
+            if (ally.IsBoss)
+            {
+                // KindHearted Boss escorts player, weaves toward threats, fires 3-bolt fan & bumps hostiles
+                if (dist > 2.6f)
+                {
+                    Vector3 strafe = new Vector3(-dir.y, dir.x, 0f) * Mathf.Sin(Time.time * 1.4f + ally.NoiseSeed);
+                    MoveAndFace(ally, (dir + strafe * 0.35f).normalized, ally.EffectiveMoveSpeed * 1.15f, dt);
+                }
+                else
+                {
+                    ally.SetFacingX(dir.x);
+                }
+
+                if (ally.FriendlyAttackTimer <= 0f)
+                {
+                    ally.FriendlyAttackTimer = 0.85f;
+                    _projectileManager ??= GetComponent<ProjectileManager>() ?? FindObjectOfType<ProjectileManager>();
+                    float dmg = Mathf.Max(8f, ally.ContactDamage * 1.4f);
+                    if (_projectileManager != null)
+                    {
+                        for (int k = -1; k <= 1; k++)
+                        {
+                            Vector2 fanDir = Quaternion.Euler(0f, 0f, k * 14f) * (Vector2)dir;
+                            _projectileManager.SpawnProjectile(ally.transform.position, fanDir, dmg, 0.10f, 1.6f, pierce: 1, appliesSlow: false, speed: 12f);
+                        }
+                    }
+                    else
+                    {
+                        int hitDmg = Mathf.Max(6, Mathf.RoundToInt(dmg));
+                        target.TakeDamage(hitDmg, ally.transform.position);
+                        FloatingTextManager.Instance?.SpawnText(target.transform.position, hitDmg.ToString(), new Color(1f, 0.72f, 0.92f));
+                    }
+                }
+                return;
+            }
+
+            if (ally.Archetype == EnemyArchetype.Shooter)
+            {
+                float moveSpeed = ally.EffectiveMoveSpeed;
+                if (dist > 6.0f) MoveAndFace(ally, dir, moveSpeed, dt);
+                else if (dist < 2.6f) MoveAndFace(ally, -dir, moveSpeed * 0.8f, dt);
+                else ally.SetFacingX(dir.x);
+
+                if (ally.FriendlyAttackTimer <= 0f)
+                {
+                    ally.FriendlyAttackTimer = Mathf.Max(0.75f, ally.AttackCooldown * 0.85f);
+                    _projectileManager ??= GetComponent<ProjectileManager>() ?? FindObjectOfType<ProjectileManager>();
+                    float dmg = Mathf.Max(5f, ally.ContactDamage * 0.95f);
+                    if (_projectileManager != null)
+                    {
+                        _projectileManager.SpawnProjectile(ally.transform.position, dir, dmg, 0.08f, 1.5f, pierce: 1, appliesSlow: false, speed: 11f);
+                    }
+                    else
+                    {
+                        int hitDmg = Mathf.Max(4, Mathf.RoundToInt(dmg));
+                        target.TakeDamage(hitDmg, ally.transform.position);
+                    }
+                }
+                return;
+            }
+
+            // Regular melee KindHearted monster chases & bumps nearest hostile enemy
+            float chaseSpeed = ally.EffectiveMoveSpeed * 1.18f;
+            if (dist > 0.05f) MoveAndFace(ally, dir, chaseSpeed, dt);
+
+            float hitRange = ally.Radius + target.Radius + 0.45f;
+            if (dist <= hitRange && ally.FriendlyAttackTimer <= 0f)
+            {
+                ally.FriendlyAttackTimer = 0.65f;
+                int hitDmg = Mathf.Max(4, Mathf.RoundToInt(ally.ContactDamage * 1.25f));
+                target.TakeDamage(hitDmg, ally.transform.position);
+                target.transform.position = ArenaBounds.ClampPlayable(target.transform.position + dir * 0.65f);
+                VfxManager.Instance?.SpawnBurst(target.transform.position, new Color(1f, 0.62f, 0.88f), 4);
+                FloatingTextManager.Instance?.SpawnText(target.transform.position, hitDmg.ToString(), new Color(1f, 0.72f, 0.92f));
+            }
         }
 
         public void ClearAll(bool dropLoot = false)

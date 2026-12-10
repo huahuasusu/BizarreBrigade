@@ -250,15 +250,22 @@ namespace BizarreBrigade.Gameplay
 
             float barX = bx + 56f;
             float barW = bw - 62f;
-            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 4f, barW * 0.65f, 22f), boss.BossName ?? "暗影梦魇", t.SubTitleStyle, new Color(1f, 0.85f, 0.88f), Color.black, 1.3f);
-            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 2f, barW, 20f), $"{boss.CurrentHP} / {boss.MaxHP}", t.NumericRightStyle, ProceduralUITheme.RedText, Color.black, 1.2f);
+            bool friendlyBoss = boss.IsFriendlyKind;
+            string bossTitle = friendlyBoss ? $"友军助阵 · {boss.BossName ?? "善良梦魇"}" : (boss.BossName ?? "暗影梦魇");
+            Color titleCol = friendlyBoss ? new Color(1f, 0.76f, 0.92f) : new Color(1f, 0.85f, 0.88f);
+            Color hpCol = friendlyBoss ? new Color(1f, 0.56f, 0.84f) : ProceduralUITheme.RedText;
+            Color fillCol = friendlyBoss ? new Color(0.95f, 0.44f, 0.76f, 1f) : new Color(0.94f, 0.24f, 0.30f, 1f);
+            Color fillEndCol = friendlyBoss ? new Color(1.0f, 0.72f, 0.45f, 1f) : new Color(0.60f, 0.20f, 0.28f, 1f);
+
+            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 4f, barW * 0.65f, 22f), bossTitle, t.SubTitleStyle, titleCol, Color.black, 1.3f);
+            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 2f, barW, 20f), $"{boss.CurrentHP} / {boss.MaxHP}", t.NumericRightStyle, hpCol, Color.black, 1.2f);
 
             t.DrawProgressBar(
                 new Rect(barX, by + 20f, barW, 22f),
                 ratio,
-                new Color(0.94f, 0.24f, 0.30f, 1f),
-                new Color(0.60f, 0.20f, 0.28f, 1f),
-                $"{ratio * 100f:F0}%",
+                fillCol,
+                fillEndCol,
+                friendlyBoss ? "助阵中 ♥" : $"{ratio * 100f:F0}%",
                 t.BadgeTextStyle);
         }
 
@@ -586,11 +593,13 @@ namespace BizarreBrigade.Gameplay
             {
                 for (int i = 0; i < _companions.Companions.Count; i++)
                 {
-                    var c = _companions.Companions[i].Config;
+                    var compInst = _companions.Companions[i];
+                    var c = compInst.Config;
                     t.DrawPanel(new Rect(0, y, viewContent.width, 66f), t.RecessedStyle);
                     Texture2D compTex = RuntimeSpriteFactory.GetPixelSprite(c.SpriteKind)?.texture;
                     t.DrawFramedSpriteBadge(new Rect(12, y + 11, 44, 44), compTex, ProceduralUITheme.SlotPurpleBorder, ProceduralUITheme.SubCardBg);
-                    ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 90, 22f), c.DisplayName, t.LabelStyle, c.ThemeColor, Color.black, 1.1f);
+                    string personalityTag = $" [{compInst.PersonalityProfile.DisplayName}]";
+                    ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 90, 22f), c.DisplayName + personalityTag, t.LabelStyle, c.ThemeColor, Color.black, 1.1f);
                     ProceduralUITheme.DrawShadowText(new Rect(68, y + 33, viewContent.width - 90, 24f), c.Description.Replace('\n', ' '), t.MutedSmallStyle, new Color(0.78f, 0.86f, 0.96f), Color.black);
                     y += 72f;
                 }

@@ -24,6 +24,10 @@ namespace BizarreBrigade.Gameplay
         public float FrontDamageReduction { get; private set; }
         public float AttackCooldown { get; private set; } = 2.0f;
         public float ProjectileSpeed { get; private set; } = 6.0f;
+        public UnitPersonality Personality { get; private set; } = UnitPersonality.Steady;
+        public PersonalityProfile Profile { get; private set; }
+        public bool IsFriendlyKind => Personality == UnitPersonality.KindHearted;
+        public float FriendlyAttackTimer { get; set; }
         public Vector3 FacingDirection { get; set; } = Vector3.right;
         public float BehaviorTimer { get; set; }
         public float TelegraphTimer { get; set; }
@@ -81,12 +85,18 @@ namespace BizarreBrigade.Gameplay
             int bountyDiamonds = 0,
             float frontDamageReduction = 0f,
             float attackCooldown = 2.0f,
-            float projectileSpeed = 6.0f)
+            float projectileSpeed = 6.0f,
+            UnitPersonality personality = UnitPersonality.Steady)
         {
+            Personality = personality;
+            Profile = UnitPersonalitySystem.GetProfile(personality);
+            float microScale = isBoss ? 1f : Random.Range(0.94f, 1.07f);
+            float microSpeed = isBoss ? 1f : Random.Range(0.93f, 1.08f);
+
             MaxHP = maxHp;
             CurrentHP = maxHp;
-            MoveSpeed = moveSpeed;
-            ContactDamage = contactDamage;
+            MoveSpeed = moveSpeed * Profile.SpeedMultiplier * microSpeed;
+            ContactDamage = contactDamage * Profile.DamageMultiplier;
             IsBoss = isBoss;
             BossName = bossName;
             CarriesDiamond = carriesDiamond;
@@ -94,10 +104,11 @@ namespace BizarreBrigade.Gameplay
             RewardScore = rewardScore;
             BountyDiamonds = bountyDiamonds;
             FrontDamageReduction = frontDamageReduction;
-            AttackCooldown = attackCooldown > 0.05f ? attackCooldown : 2.0f;
+            AttackCooldown = (attackCooldown > 0.05f ? attackCooldown : 2.0f) * Profile.CooldownMultiplier;
             ProjectileSpeed = projectileSpeed > 0.1f ? projectileSpeed : 6.0f;
             Radius = isBoss ? 1.05f : radius;
             ShootTimer = isBoss ? 2.0f : AttackCooldown * 0.6f;
+            FriendlyAttackTimer = 0.2f;
             BehaviorTimer = Random.Range(0.45f, 1.35f);
             TelegraphTimer = 0f;
             ActionTimer = 0f;
@@ -110,15 +121,39 @@ namespace BizarreBrigade.Gameplay
             FacingDirection = Vector3.left;
             DidExplode = false;
 
-            float finalScale = isBoss ? 1.9f : scale;
+            float finalScale = (isBoss ? 1.9f : scale) * Profile.SizeMultiplier * microScale;
             _baseScale = Vector3.one * finalScale;
             transform.localScale = _baseScale;
             if (_sr != null)
             {
                 PixelSpriteKind finalKind = isBoss ? PixelSpriteKind.EnemyBoss : spriteKind;
                 _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(finalKind);
-                _sr.color = Color.white;
+                _sr.color = Profile.TintColor;
                 _sr.flipX = false;
+            }
+            var auraTransform = transform.Find("AllyAura");
+            if (IsFriendlyKind)
+            {
+                float auraWidth = isBoss ? 1.55f : 1.05f;
+                float auraOffsetY = isBoss ? -0.45f : -0.32f;
+                Color kindColor = new Color(1.0f, 0.56f, 0.84f, 0.86f);
+                if (auraTransform == null)
+                {
+                    VfxManager.Instance?.AttachAllyAura(transform, kindColor, auraWidth, auraOffsetY, showPlayerMarker: false);
+                    auraTransform = transform.Find("AllyAura");
+                }
+                if (auraTransform != null)
+                {
+                    auraTransform.gameObject.SetActive(true);
+                    auraTransform.localPosition = new Vector3(0f, auraOffsetY, 0f);
+                    auraTransform.localScale = new Vector3(auraWidth, auraWidth * 0.46f, 1f);
+                    var auraSr = auraTransform.GetComponent<SpriteRenderer>();
+                    if (auraSr != null) auraSr.color = kindColor;
+                }
+            }
+            else if (auraTransform != null)
+            {
+                auraTransform.gameObject.SetActive(false);
             }
             IsDead = false;
             _flashTimer = 0f;
@@ -197,22 +232,28 @@ namespace BizarreBrigade.Gameplay
 
             if (_sr != null)
             {
-                if (CarriesDiamond)
+                if (IsFriendlyKind)
+                {
+                    _glowPhase += dt * 5f;
+                    float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
+                    _sr.color = Color.Lerp(new Color(1f, 0.84f, 0.94f, 1f), new Color(1f, 0.96f, 0.74f, 1f), t);
+                }
+                else if (CarriesDiamond)
                 {
                     _glowPhase += dt * 9f;
                     float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
-                    _sr.color = Color.Lerp(Color.white, new Color(0.25f, 0.82f, 1f, 1f), t);
+                    _sr.color = Color.Lerp(Profile.TintColor, new Color(0.25f, 0.82f, 1f, 1f), t);
                 }
                 else
                 {
-                    _sr.color = _slowTimer > 0f ? new Color(0.55f, 0.85f, 1f, 1f) : Color.white;
+                    _sr.color = _slowTimer > 0f ? new Color(0.55f, 0.85f, 1f, 1f) : Profile.TintColor;
                 }
             }
         }
 
         public bool TakeDamage(int damage, Vector3? hitSourcePos = null)
         {
-            if (IsDead) return false;
+            if (IsDead || IsFriendlyKind) return false;
             int finalDamage = damage;
             if (FrontDamageReduction > 0f && hitSourcePos.HasValue)
             {

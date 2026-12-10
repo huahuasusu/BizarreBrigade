@@ -292,5 +292,62 @@ namespace BizarreBrigade.Tests.EditMode
             stats.AddStatModifierByKey("anomaly_mastery", ModifierType.Flat, 1.0f);
             Assert.AreEqual(0.5f, stats.GetByKey("anomaly_mastery"), 0.0001f);
         }
+
+        [Test]
+        public void PersonalitySystem_FollowsRealisticDistribution_AndRespectsBalanceCaps()
+        {
+            int steady = 0, reckless = 0, slacker = 0, timid = 0, eccentric = 0, kindComp = 0;
+            const int samples = 1000;
+            for (int i = 0; i < samples; i++)
+            {
+                float roll = (i + 0.5f) / samples;
+                var p = UnitPersonalitySystem.RollCompanionPersonality(roll);
+                switch (p)
+                {
+                    case UnitPersonality.Steady: steady++; break;
+                    case UnitPersonality.Reckless: reckless++; break;
+                    case UnitPersonality.Slacker: slacker++; break;
+                    case UnitPersonality.Timid: timid++; break;
+                    case UnitPersonality.Eccentric: eccentric++; break;
+                    case UnitPersonality.KindHearted: kindComp++; break;
+                }
+            }
+
+            Assert.AreEqual(0, kindComp);
+            Assert.Greater(steady, reckless);
+            Assert.Greater(reckless, eccentric);
+            Assert.That(steady, Is.InRange(380, 420));
+            Assert.That(reckless, Is.InRange(170, 210));
+            Assert.That(slacker, Is.InRange(140, 180));
+            Assert.That(timid, Is.InRange(110, 150));
+            Assert.That(eccentric, Is.InRange(100, 140));
+
+            int kindEnemy = 0;
+            int kindBoss = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                float roll = (i + 0.5f) / samples;
+                if (UnitPersonalitySystem.RollEnemyPersonality(false, true, 0, false, roll) == UnitPersonality.KindHearted) kindEnemy++;
+                if (UnitPersonalitySystem.RollEnemyPersonality(true, true, 0, false, roll) == UnitPersonality.KindHearted) kindBoss++;
+            }
+            Assert.That(kindEnemy, Is.InRange(40, 50));
+            Assert.That(kindBoss, Is.InRange(10, 20));
+
+            // Balance caps strictly block extra KindHearted spawns even on roll == 0
+            Assert.AreNotEqual(
+                UnitPersonality.KindHearted,
+                UnitPersonalitySystem.RollEnemyPersonality(false, true, UnitPersonalitySystem.MaxFriendlyEnemiesPerWave, false, 0f));
+            Assert.AreNotEqual(
+                UnitPersonality.KindHearted,
+                UnitPersonalitySystem.RollEnemyPersonality(true, true, 0, true, 0f));
+
+            // Ally DPS multiplier parity remains tightly balanced across all companion personalities
+            foreach (UnitPersonality p in new[] { UnitPersonality.Steady, UnitPersonality.Reckless, UnitPersonality.Slacker, UnitPersonality.Timid, UnitPersonality.Eccentric })
+            {
+                var profile = UnitPersonalitySystem.GetProfile(p);
+                float dpsParity = profile.DamageMultiplier / profile.CooldownMultiplier;
+                Assert.That(dpsParity, Is.InRange(0.95f, 1.02f));
+            }
+        }
     }
 }

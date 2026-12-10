@@ -80,7 +80,7 @@ namespace BizarreBrigade.Gameplay
                 for (int eIdx = 0; eIdx < enemies.Count; eIdx++)
                 {
                     EnemyAgent enemy = enemies[eIdx];
-                    if (enemy.IsDead) continue;
+                    if (enemy.IsDead || enemy.IsFriendlyKind) continue;
 
                     float hitR = enemy.Radius + 0.2f;
                     if ((enemy.transform.position - p.transform.position).sqrMagnitude <= hitR * hitR)

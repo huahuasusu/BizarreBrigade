@@ -103,11 +103,14 @@ namespace BizarreBrigade.Gameplay
         public float OrbitRadius { get; set; }
         public float AnimPhase { get; set; }
         public CompanionWanderStyle WanderStyle { get; set; }
+        public UnitPersonality Personality { get; }
+        public PersonalityProfile PersonalityProfile { get; }
+        public float BaseScaleFactor { get; }
         public bool IsReturning { get; set; }
         public readonly HashSet<int> BumpHitEnemies = new HashSet<int>();
         public readonly List<BoundModuleInstance> BoundModules = new List<BoundModuleInstance>();
 
-        public CompanionInstance(ShopCatalogEntry config, GameObject viewObject)
+        public CompanionInstance(ShopCatalogEntry config, GameObject viewObject, UnitPersonality? forcedPersonality = null)
         {
             Config = config;
             ViewObject = viewObject;
@@ -119,6 +122,9 @@ namespace BizarreBrigade.Gameplay
             OrbitRadius = UnityEngine.Random.Range(2.1f, 4.4f);
             AnimPhase = UnityEngine.Random.Range(0f, 6.28f);
             WanderStyle = ResolveStyle(config);
+            Personality = forcedPersonality ?? UnitPersonalitySystem.RollCompanionPersonality();
+            PersonalityProfile = UnitPersonalitySystem.GetProfile(Personality);
+            BaseScaleFactor = PersonalityProfile.SizeMultiplier * UnityEngine.Random.Range(0.96f, 1.04f);
         }
 
         private static CompanionWanderStyle ResolveStyle(ShopCatalogEntry cfg)
@@ -319,7 +325,7 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        public void SpawnCompanion(ShopCatalogEntry entry)
+        public void SpawnCompanion(ShopCatalogEntry entry, UnitPersonality? forcedPersonality = null)
         {
             var go = new GameObject($"Companion_{entry.DisplayName}");
             go.transform.SetParent(transform);
@@ -333,7 +339,13 @@ namespace BizarreBrigade.Gameplay
             VfxManager.Instance?.AttachGroundShadow(go.transform, 0.72f, -0.32f);
             VfxManager.Instance?.AttachAllyAura(go.transform, new Color(0.32f, 0.94f, 0.62f, 0.68f), 0.96f, -0.31f, showPlayerMarker: false);
 
-            var comp = new CompanionInstance(entry, go);
+            var comp = new CompanionInstance(entry, go, forcedPersonality);
+            sr.color = comp.PersonalityProfile.TintColor;
+            go.transform.localScale = Vector3.one * comp.BaseScaleFactor;
+            if (comp.Personality != UnitPersonality.Steady)
+            {
+                FloatingTextManager.Instance?.SpawnText(go.transform.position + Vector3.up * 0.65f, $"[{comp.PersonalityProfile.DisplayName}]", comp.PersonalityProfile.TintColor);
+            }
             if (entry.Modules != null)
             {
                 for (int i = 0; i < entry.Modules.Count; i++)
@@ -513,7 +525,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < enemies.Count; i++)
             {
                 EnemyAgent enemy = enemies[i];
-                if (enemy.IsDead) continue;
+                if (enemy.IsDead || enemy.IsFriendlyKind) continue;
                 Vector3 toEnemy = enemy.transform.position - origin;
                 if (toEnemy.sqrMagnitude > radiusSq) continue;
 
@@ -622,7 +634,7 @@ namespace BizarreBrigade.Gameplay
             for (int eIdx = 0; eIdx < enemies.Count; eIdx++)
             {
                 EnemyAgent enemy = enemies[eIdx];
-                if (enemy.IsDead || !comp.BumpHitEnemies.Add(enemy.GetInstanceID())) continue;
+                if (enemy.IsDead || enemy.IsFriendlyKind || !comp.BumpHitEnemies.Add(enemy.GetInstanceID())) continue;
 
                 float hitR = enemy.Radius + 0.55f;
                 if ((enemy.transform.position - pos).sqrMagnitude <= hitR * hitR)
@@ -658,7 +670,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < enemies.Count; i++)
             {
                 EnemyAgent enemy = enemies[i];
-                if (enemy.IsDead) continue;
+                if (enemy.IsDead || enemy.IsFriendlyKind) continue;
                 Vector3 toEnemy = enemy.transform.position - center;
                 if (toEnemy.sqrMagnitude > slashRadiusSq) continue;
 
@@ -762,12 +774,13 @@ namespace BizarreBrigade.Gameplay
             comp.WanderTimer -= dt;
             if (comp.WanderTimer <= 0f || (comp.WorldWanderTarget - current).sqrMagnitude < 0.30f)
             {
-                bool shouldPause = comp.WanderStyle == CompanionWanderStyle.LootScavenger
-                    ? UnityEngine.Random.value < 0.45f
-                    : UnityEngine.Random.value < 0.22f;
+                float basePause = comp.WanderStyle == CompanionWanderStyle.LootScavenger ? 0.45f : 0.22f;
+                bool shouldPause = UnityEngine.Random.value < Mathf.Clamp01(basePause + comp.PersonalityProfile.PauseChanceBonus);
                 if (shouldPause)
                 {
-                    comp.PauseTimer = UnityEngine.Random.Range(0.28f, 0.72f);
+                    comp.PauseTimer = comp.Personality == UnitPersonality.Slacker
+                        ? UnityEngine.Random.Range(0.55f, 1.15f)
+                        : UnityEngine.Random.Range(0.28f, 0.72f);
                 }
 
                 if (UnityEngine.Random.value < 0.40f)
@@ -791,11 +804,11 @@ namespace BizarreBrigade.Gameplay
                 : Vector3.zero;
             float moveSpeed = 2.6f;
 
-            // Add organic sinusoidal curve drift so wandering paths weave smoothly
+            // Add organic sinusoidal curve drift scaled by individual personality
             if (desiredDir.sqrMagnitude > 0.01f)
             {
                 Vector3 perp = new Vector3(-desiredDir.y, desiredDir.x, 0f);
-                float drift = Mathf.Sin(Time.time * 2.4f + comp.NoiseSeed) * 0.48f;
+                float drift = Mathf.Sin(Time.time * 2.4f + comp.NoiseSeed) * 0.48f * comp.PersonalityProfile.CurveDriftMultiplier;
                 desiredDir = (desiredDir + perp * drift).normalized;
             }
 
@@ -896,6 +909,19 @@ namespace BizarreBrigade.Gameplay
                 }
             }
 
+            // Timid/cautious individuals step back slightly earlier when threats close in
+            if (comp.PersonalityProfile.RetreatBias > 0.2f && nearest != null)
+            {
+                Vector3 fromThreat = current - nearest.transform.position;
+                float threatDist = fromThreat.magnitude;
+                if (threatDist > 0.05f && threatDist < 2.6f)
+                {
+                    desiredDir = (desiredDir * 0.35f + (fromThreat / threatDist) * (0.65f + comp.PersonalityProfile.RetreatBias * 0.5f)).normalized;
+                    moveSpeed *= 1.12f;
+                }
+            }
+
+            moveSpeed *= comp.PersonalityProfile.SpeedMultiplier;
             Vector3 targetVel = desiredDir * moveSpeed + separation * 2.8f;
             comp.SmoothVelocity = Vector3.Lerp(comp.SmoothVelocity, targetVel, 1f - Mathf.Exp(-7.5f * dt));
             current += comp.SmoothVelocity * dt;
@@ -906,9 +932,10 @@ namespace BizarreBrigade.Gameplay
         private static void UpdateCompanionWalkVisuals(CompanionInstance comp, float dt, bool isMoving)
         {
             if (comp.ViewObject == null) return;
-            comp.AnimPhase += dt * (isMoving ? 10.5f : 3.2f);
+            comp.AnimPhase += dt * (isMoving ? 10.5f : 3.2f) * comp.PersonalityProfile.SpeedMultiplier;
             float bounce = Mathf.Sin(comp.AnimPhase) * (isMoving ? 0.065f : 0.025f);
-            comp.ViewObject.transform.localScale = new Vector3(1f - bounce * 0.7f, 1f + bounce, 1f);
+            float scale = comp.BaseScaleFactor;
+            comp.ViewObject.transform.localScale = new Vector3((1f - bounce * 0.7f) * scale, (1f + bounce) * scale, 1f);
 
             if (comp.Renderer != null && Mathf.Abs(comp.SmoothVelocity.x) > 0.25f)
             {
@@ -923,13 +950,16 @@ namespace BizarreBrigade.Gameplay
             comp.CooldownTimer -= dt;
             if (comp.CooldownTimer > 0f) return;
 
+            float cooldownFactor = comp.PersonalityProfile.CooldownMultiplier;
+            float damageFactor = comp.PersonalityProfile.DamageMultiplier;
+
             if (comp.BoundModules.Count > 0)
             {
                 EnemyAgent modTarget = _enemyManager.FindNearestEnemy(comp.ViewObject.transform.position, comp.Config.IsRanged ? range : 1.8f);
                 if (modTarget != null)
                 {
                     float bonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
-                    float raw = (comp.Config.BaseDamage + bonus) * (1f + _player.Stats.Get(StatType.DamagePct));
+                    float raw = (comp.Config.BaseDamage + bonus) * (1f + _player.Stats.Get(StatType.DamagePct)) * damageFactor;
                     bool executedAttack = false;
                     for (int i = 0; i < comp.BoundModules.Count; i++)
                     {
@@ -942,7 +972,7 @@ namespace BizarreBrigade.Gameplay
                     }
                     if (executedAttack)
                     {
-                        comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown, brigadeAspd);
+                        comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown * cooldownFactor, brigadeAspd);
                         return;
                     }
                 }
@@ -954,8 +984,8 @@ namespace BizarreBrigade.Gameplay
                 EnemyAgent target = _enemyManager.FindNearestEnemy(comp.ViewObject.transform.position, range);
                 if (target == null) return;
 
-                comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown, brigadeAspd);
-                float dmg = (comp.Config.BaseDamage + _player.Stats.Get(StatType.BrigadeRangedDmg)) * (1f + _player.Stats.Get(StatType.DamagePct));
+                comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown * cooldownFactor, brigadeAspd);
+                float dmg = (comp.Config.BaseDamage + _player.Stats.Get(StatType.BrigadeRangedDmg)) * (1f + _player.Stats.Get(StatType.DamagePct)) * damageFactor;
                 Vector2 dir = ((Vector2)(target.transform.position - comp.ViewObject.transform.position)).normalized;
 
                 bool slow = comp.Config.Id == "comp_snowman";
@@ -987,8 +1017,8 @@ namespace BizarreBrigade.Gameplay
                 EnemyAgent target = _enemyManager.FindNearestEnemy(comp.ViewObject.transform.position, 1.55f);
                 if (target == null) return;
 
-                comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown, brigadeAspd);
-                float dmg = (comp.Config.BaseDamage + _player.Stats.Get(StatType.BrigadeMeleeDmg)) * (1f + _player.Stats.Get(StatType.DamagePct));
+                comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown * cooldownFactor, brigadeAspd);
+                float dmg = (comp.Config.BaseDamage + _player.Stats.Get(StatType.BrigadeMeleeDmg)) * (1f + _player.Stats.Get(StatType.DamagePct)) * damageFactor;
                 var res = DamageCalculator.Resolve(new DamageRequest(
                     rawDamage: dmg,
                     critRate: _player.Stats.Get(StatType.CritRate),

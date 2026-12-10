@@ -69,7 +69,7 @@ namespace BizarreBrigade.Gameplay
 
             if (enemyManager != null)
             {
-                enemyManager.Initialize(player, dropManager);
+                enemyManager.Initialize(player, dropManager, projectileManager);
                 enemyManager.OnEnemyDefeated += HandleEnemyDefeated;
             }
             if (projectileManager != null) projectileManager.Initialize(enemyManager);
@@ -113,6 +113,7 @@ namespace BizarreBrigade.Gameplay
             if (IsRunStarted) return;
             IsRunStarted = true;
             _runRecorded = false;
+            enemyManager?.ResetRunPersonalityCounters();
 
             if (player != null) player.ApplyCharacter(characterId);
 

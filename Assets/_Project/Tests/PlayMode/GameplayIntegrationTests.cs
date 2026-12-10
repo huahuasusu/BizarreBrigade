@@ -402,5 +402,65 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator KindHeartedEnemyAndBoss_HelpPlayerFightHostiles_WithoutHurtingPlayer()
+        {
+            var root = new GameObject("TestKindHeartedRoot");
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(initialGold: 0);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("DaiDai");
+
+            int startHp = player.CurrentHP;
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 60, speed: 3.5f, contactDmg: 10f, immediate: true, forcePersonality: UnitPersonality.KindHearted));
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 80, speed: 0.1f, contactDmg: 5f, immediate: true, forcePersonality: UnitPersonality.Steady));
+
+            var friendly = enemyMgr.ActiveEnemies[0];
+            var hostile = enemyMgr.ActiveEnemies[1];
+            Assert.IsTrue(friendly.IsFriendlyKind);
+            Assert.IsFalse(hostile.IsFriendlyKind);
+            Assert.NotNull(friendly.transform.Find("AllyAura"));
+
+            // Friendly unit is immune to player/companion damage and ignored by hostile targeting
+            Assert.IsFalse(friendly.TakeDamage(50));
+            Assert.AreEqual(60, friendly.CurrentHP);
+            Assert.AreSame(hostile, enemyMgr.FindNearestEnemy(player.transform.position, 25f));
+
+            // Contact with player deals zero damage while friendly engages hostile
+            friendly.transform.position = player.transform.position;
+            hostile.transform.position = friendly.transform.position + Vector3.right * 1.1f;
+
+            yield return null;
+            for (int f = 0; f < 30; f++)
+            {
+                enemyMgr.Tick(0.04f);
+                projMgr.Tick(0.04f);
+            }
+
+            Assert.AreEqual(startHp, player.CurrentHP);
+            Assert.Less(hostile.CurrentHP, 80);
+
+            // KindHearted Boss Easter-egg spawns with AllyAura and assists cleanly
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 400, speed: 2.5f, contactDmg: 12f, immediate: true, isBoss: true, bossName: "善良梦魇", forcePersonality: UnitPersonality.KindHearted));
+            Assert.NotNull(enemyMgr.ActiveBoss);
+            Assert.IsTrue(enemyMgr.ActiveBoss.IsFriendlyKind);
+            Assert.NotNull(enemyMgr.ActiveBoss.transform.Find("AllyAura"));
+
+            enemyMgr.ClearAll(dropLoot: false);
+            projMgr.ClearAll();
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
