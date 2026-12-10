@@ -574,7 +574,16 @@ namespace BizarreBrigade.Tests.PlayMode
             boss.KnockbackVelocity = Vector3.zero;
             boss.transform.position = player.transform.position + Vector3.right * 3.0f;
 
-            // 3. Parry YellowParry Boss -> Invincibility + Continuous Slow-Mo (both player/comp & enemy) + Companion Bounce Off + Clash Ends Slow
+            // 3. Parry YellowParry Boss -> Invincibility + Player Ram in Slow-Mo + Up to 2 Unwarped Companions Assist + Bounce Off -> Ends Slow
+            compMgr.SpawnStarterCompanion("comp_cat");
+            compMgr.SpawnStarterCompanion("comp_fox");
+            // Keep companions spread out to confirm zero teleport on parry
+            for (int i = 0; i < compMgr.Companions.Count; i++)
+            {
+                compMgr.Companions[i].ViewObject.transform.position = player.transform.position + new Vector3(-1.5f - i * 0.8f, 0f, 0f);
+            }
+            Vector3 comp0BeforeParry = compMgr.Companions[0].ViewObject.transform.position;
+
             boss.WarningKind = TelegraphWarningKind.YellowParry;
             boss.TelegraphTimer = 0.5f;
             Assert.IsTrue(player.TryTriggerParry());
@@ -582,12 +591,19 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsTrue(clock.IsHitstopActive);
             Assert.IsTrue(clock.IsParrySlowActive);
             Assert.Greater(boss.Daze.CurrentDaze, 0f);
-            Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
-            Assert.Greater(compMgr.Companions[0].ParryStagingTimer, 0f);
 
-            // Step clock & actors through DashToCompanion -> Companion rockets & BOUNCES OFF target -> Ends Parry Slow + Boss Recoil
+            // Confirm no teleport happened on parry start, and at most 2 companions launched from current positions
+            Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.05f);
+            int assistingCount = 0;
+            for (int i = 0; i < compMgr.Companions.Count; i++)
+            {
+                if (compMgr.Companions[i].IsParryAssisting) assistingCount++;
+            }
+            Assert.AreEqual(2, assistingCount);
+
+            // Step clock & actors until Player collides & bounces off target -> Ends Parry Slow + Boss Recoil
             float dazeOnOpen = boss.Daze.CurrentDaze;
-            for (int step = 0; step < 100 && clock.IsParrySlowActive; step++)
+            for (int step = 0; step < 120 && clock.IsParrySlowActive; step++)
             {
                 clock.Step(0.02f, out float pDt, out float eDt);
                 player.Tick(pDt);
@@ -595,7 +611,6 @@ namespace BizarreBrigade.Tests.PlayMode
                 enemyMgr.Tick(eDt);
             }
             Assert.IsFalse(clock.IsParrySlowActive);
-            Assert.Less(compMgr.Companions[0].Velocity.x, 0f); // Companion rebounded cleanly off Boss instead of passing through
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
 
