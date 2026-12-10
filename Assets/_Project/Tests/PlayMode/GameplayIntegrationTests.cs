@@ -466,5 +466,41 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator PlayerMovement_FacesCorrectDirection_AndAnimatesSmoothly()
+        {
+            var root = new GameObject("TestPlayerLocomotionRoot");
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("ThunderRanger");
+
+            Assert.IsTrue(player.SpriteFacesLeft, "External flow hero PNGs natively face left.");
+            Assert.IsTrue(player.IsSpriteFlippedX, "Default right-facing must flip left-facing hero sprites.");
+
+            yield return null;
+            for (int f = 0; f < 10; f++) player.TickMovementStep(Vector2.right, 0.02f);
+            Assert.IsTrue(player.IsSpriteFlippedX, "Moving right with a left-facing sprite must set flipX = true.");
+            Assert.Greater(player.CurrentVelocity.x, 1f);
+
+            for (int f = 0; f < 10; f++) player.TickMovementStep(Vector2.left, 0.02f);
+            Assert.IsFalse(player.IsSpriteFlippedX, "Moving left with a left-facing sprite must keep flipX = false.");
+            Assert.Less(player.CurrentVelocity.x, -1f);
+
+            // Release keys: inertia smoothly brakes to zero
+            for (int f = 0; f < 25; f++) player.TickMovementStep(Vector2.zero, 0.02f);
+            Assert.Less(player.CurrentVelocity.magnitude, 0.05f);
+
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

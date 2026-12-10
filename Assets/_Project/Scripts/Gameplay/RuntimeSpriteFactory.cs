@@ -139,6 +139,19 @@ namespace BizarreBrigade.Gameplay
             return created;
         }
 
+        public static bool DoesHeroSpriteFaceLeft(PixelSpriteKind kind)
+        {
+            string heroResource = kind switch
+            {
+                PixelSpriteKind.Hero => "Sprites/Heroes/Hero_AGong",
+                PixelSpriteKind.HeroDaiDai => "Sprites/Heroes/Hero_DaiDai",
+                PixelSpriteKind.HeroCardKing => "Sprites/Heroes/Hero_CardKing",
+                PixelSpriteKind.HeroThunder => "Sprites/Heroes/Hero_ThunderRanger",
+                _ => null
+            };
+            return !string.IsNullOrEmpty(heroResource) && Resources.Load<Texture2D>(heroResource) != null;
+        }
+
         private static Sprite BuildPixelSprite(PixelSpriteKind kind)
         {
             return kind switch

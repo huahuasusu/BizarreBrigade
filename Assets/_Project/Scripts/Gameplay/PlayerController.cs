@@ -31,6 +31,10 @@ namespace BizarreBrigade.Gameplay
         public int CurrentHP { get; private set; }
         public bool IsDead => CurrentHP <= 0;
         public bool GodMode { get; set; }
+        public Vector2 CurrentVelocity => _moveVelocity;
+        public Vector2 FacingDirection => _facingDir;
+        public bool IsSpriteFlippedX => _sr != null && _sr.flipX;
+        public bool SpriteFacesLeft => _spriteFacesLeft;
 
         public event Action<int, int> OnHPChanged;
         public event Action OnPlayerDied;
@@ -45,6 +49,14 @@ namespace BizarreBrigade.Gameplay
         private const float QBounceDuration = 0.20f;
         private static readonly int FlashAmountId = Shader.PropertyToID("_FlashAmount");
         private Vector2 _facingDir = Vector2.right;
+        private Vector2 _moveVelocity;
+        private bool _spriteFacesLeft;
+        private bool _facingRight = true;
+        private float _walkPhase;
+        private float _idlePhase;
+        private float _turnSquashTimer;
+        private float _locomotionRotZ;
+        private Vector3 _locomotionScale = Vector3.one;
         private SpriteRenderer _sr;
         private MaterialPropertyBlock _mpb;
         private Material _hitFlashMat;
@@ -165,10 +177,17 @@ namespace BizarreBrigade.Gameplay
             else if (SelectedCharacter == CharacterId.CardKing) kind = PixelSpriteKind.HeroCardKing;
 
             _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(kind);
+            _spriteFacesLeft = RuntimeSpriteFactory.DoesHeroSpriteFaceLeft(kind);
             _baseColor = (cfg != null && ColorUtility.TryParseHtmlString(cfg.colorHex, out var tint)) ? tint : Color.white;
             // Keep dedicated pixel-art sprites at full palette fidelity unless tinting a generic fallback Hero sprite
             if (cfg == null || kind != PixelSpriteKind.Hero || cfg.id == "AGong") _baseColor = Color.white;
             _sr.color = _baseColor;
+
+            // Default initial facing matches Vector2.right cleanly
+            _facingRight = true;
+            _facingDir = Vector2.right;
+            _moveVelocity = Vector2.zero;
+            _sr.flipX = _spriteFacesLeft;
         }
 
         public void Initialize(EnemyManager enemyManager, ProjectileManager projectileManager, DropManager dropManager = null)
@@ -301,7 +320,12 @@ namespace BizarreBrigade.Gameplay
             if (Stats.Get(StatType.MoveSpeed) > 0f)
             {
                 Vector2 lungeDir = pushDir != Vector2.zero ? pushDir : (_facingDir.sqrMagnitude > 0.01f ? _facingDir.normalized : Vector2.right);
+                UpdateFacing(lungeDir.x);
                 transform.position = ArenaBounds.ClampPlayable(transform.position + (Vector3)(lungeDir * 0.32f));
+            }
+            else if (Mathf.Abs(pushDir.x) > 0.05f)
+            {
+                UpdateFacing(pushDir.x);
             }
 
             OnBumpSwing?.Invoke(swingOrigin, pushDir, 2.2f);
@@ -336,6 +360,7 @@ namespace BizarreBrigade.Gameplay
         {
             if (IsDead) return;
             UpdateHurtFeedback(dt);
+            UpdateQBounce(dt);
             HandleMovement(dt, allowShopFallbackSpeed: true);
         }
 
@@ -382,7 +407,30 @@ namespace BizarreBrigade.Gameplay
             _sr.SetPropertyBlock(_mpb);
         }
 
+        public void UpdateFacing(float dirX)
+        {
+            if (Mathf.Abs(dirX) <= 0.05f) return;
+            bool nextRight = dirX > 0f;
+            if (nextRight != _facingRight)
+            {
+                _facingRight = nextRight;
+                _turnSquashTimer = 0.12f;
+            }
+            if (_sr != null)
+            {
+                // Left-facing art assets require flipX=true when facing right
+                _sr.flipX = _facingRight ? _spriteFacesLeft : !_spriteFacesLeft;
+            }
+        }
+
         private void HandleMovement(float dt, bool allowShopFallbackSpeed = false)
+        {
+            float x = Input.GetAxisRaw("Horizontal");
+            float y = Input.GetAxisRaw("Vertical");
+            TickMovementStep(new Vector2(x, y), dt, allowShopFallbackSpeed);
+        }
+
+        public void TickMovementStep(Vector2 rawInput, float dt, bool allowShopFallbackSpeed = false)
         {
             float moveSpeed = Stats.Get(StatType.MoveSpeed);
             if (allowShopFallbackSpeed)
@@ -390,25 +438,92 @@ namespace BizarreBrigade.Gameplay
                 // Immobile characters (e.g. DaiDai) still move freely inside the Shop stage to avoid soft-lock
                 moveSpeed = Mathf.Max(5.5f, moveSpeed);
             }
-            if (moveSpeed <= 0f) return;
 
-            float x = Input.GetAxisRaw("Horizontal");
-            float y = Input.GetAxisRaw("Vertical");
-            Vector2 dir = new Vector2(x, y);
+            Vector2 dir = rawInput;
             if (dir.sqrMagnitude > 1f) dir.Normalize();
+
+            if (_turnSquashTimer > 0f) _turnSquashTimer = Mathf.Max(0f, _turnSquashTimer - dt);
+
             if (dir.sqrMagnitude > 0.01f)
             {
                 _facingDir = dir.normalized;
-                if (_sr != null && Mathf.Abs(dir.x) > 0.05f) _sr.flipX = dir.x < 0f;
-                transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 18f) * 6f);
+                UpdateFacing(dir.x);
+            }
+
+            if (moveSpeed <= 0f)
+            {
+                // Stationary heroes (e.g. DaiDai) still pivot, lean playfully on input, and idle-breathe
+                _moveVelocity = Vector2.zero;
+                _idlePhase += dt * 3.4f;
+                float wiggle = dir.sqrMagnitude > 0.01f ? Mathf.Sin(Time.time * 16f) * 5.5f : 0f;
+                _locomotionRotZ = Mathf.Lerp(_locomotionRotZ, wiggle - dir.x * 5f, 1f - Mathf.Exp(-16f * dt));
+                float breath = Mathf.Sin(_idlePhase) * 0.03f;
+                float sx = 1f - breath * 0.65f;
+                float sy = 1f + breath;
+                if (dir.sqrMagnitude > 0.01f)
+                {
+                    float squish = Mathf.Abs(Mathf.Sin(Time.time * 12f)) * 0.04f;
+                    sx += squish;
+                    sy -= squish * 0.8f;
+                }
+                _locomotionScale = new Vector3(sx, sy, 1f);
+                transform.localRotation = Quaternion.Euler(0f, 0f, _locomotionRotZ);
+                if (_qBounceTimer <= 0f && _hurtFeedbackTimer <= 0f) transform.localScale = _locomotionScale;
+                return;
+            }
+
+            Vector2 targetVel = dir * moveSpeed;
+            float accel = dir.sqrMagnitude > 0.01f ? 18f : 22f;
+            _moveVelocity = Vector2.Lerp(_moveVelocity, targetVel, 1f - Mathf.Exp(-accel * dt));
+            if (dir.sqrMagnitude <= 0.01f && _moveVelocity.sqrMagnitude < 0.0025f)
+            {
+                _moveVelocity = Vector2.zero;
+            }
+
+            Vector3 pos = transform.position + (Vector3)(_moveVelocity * dt);
+            transform.position = ArenaBounds.ClampPlayable(pos);
+
+            float speedRatio = Mathf.Clamp01(_moveVelocity.magnitude / Mathf.Max(0.1f, moveSpeed));
+            float targetScaleX = 1f;
+            float targetScaleY = 1f;
+            float targetRotZ = 0f;
+
+            if (speedRatio > 0.08f)
+            {
+                float prevPhase = _walkPhase;
+                _walkPhase += dt * (7.5f + 6.5f * speedRatio);
+                if (speedRatio > 0.45f && Mathf.FloorToInt(prevPhase / Mathf.PI) != Mathf.FloorToInt(_walkPhase / Mathf.PI))
+                {
+                    VfxManager.Instance?.SpawnFootstepDust(transform.position, _moveVelocity);
+                }
+
+                float hop = Mathf.Abs(Mathf.Sin(_walkPhase));
+                targetScaleX = 1f - 0.06f * hop * speedRatio;
+                targetScaleY = 1f + 0.09f * hop * speedRatio;
+                targetRotZ = (-_moveVelocity.x / Mathf.Max(0.1f, moveSpeed)) * 7.5f + Mathf.Sin(_walkPhase) * 4.5f * speedRatio;
             }
             else
             {
-                transform.localRotation = Quaternion.identity;
+                _idlePhase += dt * 3.2f;
+                float breath = Mathf.Sin(_idlePhase) * 0.03f;
+                targetScaleX = 1f - breath * 0.65f;
+                targetScaleY = 1f + breath;
             }
 
-            Vector3 pos = transform.position + (Vector3)(dir * (moveSpeed * dt));
-            transform.position = ArenaBounds.ClampPlayable(pos);
+            if (_turnSquashTimer > 0f)
+            {
+                float turnT = Mathf.Sin((_turnSquashTimer / 0.12f) * Mathf.PI);
+                targetScaleX *= 1f - 0.14f * turnT;
+                targetScaleY *= 1f + 0.10f * turnT;
+            }
+
+            _locomotionRotZ = Mathf.Lerp(_locomotionRotZ, targetRotZ, 1f - Mathf.Exp(-18f * dt));
+            _locomotionScale = new Vector3(targetScaleX, targetScaleY, 1f);
+            transform.localRotation = Quaternion.Euler(0f, 0f, _locomotionRotZ);
+            if (_qBounceTimer <= 0f && _hurtFeedbackTimer <= 0f)
+            {
+                transform.localScale = _locomotionScale;
+            }
         }
 
         private void HandleAutoAttack(float dt)
@@ -443,6 +558,10 @@ namespace BizarreBrigade.Gameplay
             if (handledByModule) return;
 
             Vector2 baseDir = ((Vector2)(target.transform.position - transform.position)).normalized;
+            if (_moveVelocity.sqrMagnitude < 0.04f && Mathf.Abs(baseDir.x) > 0.08f)
+            {
+                UpdateFacing(baseDir.x);
+            }
             int count = Stats.GetInt(StatType.ProjectileCount);
             int pierce = Stats.GetInt(StatType.Pierce);
 

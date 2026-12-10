@@ -17,6 +17,7 @@ namespace BizarreBrigade.Gameplay
             public Vector3 Velocity;
             public float Timer;
             public float Duration;
+            public float BaseScale;
             public Color BaseColor;
         }
 
@@ -156,9 +157,32 @@ namespace BizarreBrigade.Gameplay
                     Velocity = dir,
                     Timer = 0.28f,
                     Duration = 0.28f,
+                    BaseScale = 1f,
                     BaseColor = color
                 });
             }
+        }
+
+        public void SpawnFootstepDust(Vector3 pos, Vector2 moveDir)
+        {
+            if (_pool == null || _active.Count >= 150) return;
+            SpriteRenderer sr = _pool.Get();
+            Vector2 jitter = Random.insideUnitCircle * 0.08f;
+            sr.transform.position = pos + new Vector3(jitter.x, -0.34f + jitter.y, 0f);
+            Color dustColor = new Color(0.76f, 0.85f, 0.94f, 0.42f);
+            sr.color = dustColor;
+            sr.transform.localScale = Vector3.one * 0.42f;
+
+            Vector2 kick = (-moveDir.normalized * 0.55f) + new Vector2(Random.Range(-0.35f, 0.35f), Random.Range(0.15f, 0.45f));
+            _active.Add(new ParticleEntry
+            {
+                Renderer = sr,
+                Velocity = kick,
+                Timer = 0.22f,
+                Duration = 0.22f,
+                BaseScale = 0.42f,
+                BaseColor = dustColor
+            });
         }
 
         private void Update()
@@ -179,9 +203,10 @@ namespace BizarreBrigade.Gameplay
                 p.Velocity *= Mathf.Exp(-5f * dt);
                 float ratio = p.Timer / p.Duration;
                 Color c = p.BaseColor;
-                c.a = ratio;
+                c.a = p.BaseColor.a * ratio;
                 p.Renderer.color = c;
-                p.Renderer.transform.localScale = Vector3.one * (0.4f + 0.8f * ratio);
+                float s = (p.BaseScale > 0f ? p.BaseScale : 1f) * (0.4f + 0.8f * ratio);
+                p.Renderer.transform.localScale = Vector3.one * s;
                 _active[i] = p;
             }
         }
