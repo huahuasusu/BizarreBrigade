@@ -558,7 +558,10 @@ namespace BizarreBrigade.Tests.PlayMode
 
             Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
             Assert.IsTrue(clock.IsBulletTimeActive);
-            Assert.AreEqual(0.25f, clock.EnemyTimeScale, 0.001f);
+            Assert.AreEqual(0.16f, clock.EnemyTimeScale, 0.001f);
+            clock.Step(0.02f, out float btPlayerDt, out float btEnemyDt);
+            Assert.AreEqual(0.02f * 0.42f, btPlayerDt, 0.0005f);
+            Assert.AreEqual(0.02f * 0.16f, btEnemyDt, 0.0005f);
             Assert.IsTrue(player.HasCounterShotReady);
             Assert.IsTrue(player.IsExtremeDodgeCounterReady);
 
@@ -569,9 +572,9 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsFalse(clock.IsBulletTimeActive);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
             boss.KnockbackVelocity = Vector3.zero;
-            boss.transform.position = player.transform.position + Vector3.right * 2.4f;
+            boss.transform.position = player.transform.position + Vector3.right * 3.0f;
 
-            // 3. Parry YellowParry Boss -> Invincibility + Continuous Slow-Mo + Companion Warp + Collision Clash -> End Slow + Boss Recoil
+            // 3. Parry YellowParry Boss -> Invincibility + Continuous Slow-Mo (both player/comp & enemy) + Companion Bounce Off + Clash Ends Slow
             boss.WarningKind = TelegraphWarningKind.YellowParry;
             boss.TelegraphTimer = 0.5f;
             Assert.IsTrue(player.TryTriggerParry());
@@ -582,9 +585,9 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
             Assert.Greater(compMgr.Companions[0].ParryStagingTimer, 0f);
 
-            // Step clock & player through DashToCompanion -> RamTarget -> Clash collision
+            // Step clock & actors through DashToCompanion -> Companion rockets & BOUNCES OFF target -> Ends Parry Slow + Boss Recoil
             float dazeOnOpen = boss.Daze.CurrentDaze;
-            for (int step = 0; step < 30 && clock.IsParrySlowActive; step++)
+            for (int step = 0; step < 100 && clock.IsParrySlowActive; step++)
             {
                 clock.Step(0.02f, out float pDt, out float eDt);
                 player.Tick(pDt);
@@ -592,6 +595,7 @@ namespace BizarreBrigade.Tests.PlayMode
                 enemyMgr.Tick(eDt);
             }
             Assert.IsFalse(clock.IsParrySlowActive);
+            Assert.Less(compMgr.Companions[0].Velocity.x, 0f); // Companion rebounded cleanly off Boss instead of passing through
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
 

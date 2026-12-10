@@ -68,8 +68,10 @@ namespace BizarreBrigade.Core
         public float ChainSlowRemaining { get; private set; }
         public float ParrySlowRemaining { get; private set; }
         public float DodgeSlowRemaining { get; private set; }
+        public float LastRawDt { get; private set; }
 
         private float _bulletScale = 0.35f;
+        private float _bulletPlayerScale = 1.0f;
         private float _chainScale = 0.20f;
         private float _parryEnemyScale = 0.18f;
         private float _parryPlayerScale = 0.55f;
@@ -89,14 +91,17 @@ namespace BizarreBrigade.Core
             ChainSlowRemaining = 0f;
             ParrySlowRemaining = 0f;
             DodgeSlowRemaining = 0f;
+            LastRawDt = 0f;
+            _bulletPlayerScale = 1.0f;
         }
 
-        public bool TryTriggerBulletTime(float duration = 1.2f, float enemyScale = 0.35f, float cooldown = 4.0f)
+        public bool TryTriggerBulletTime(float duration = 1.2f, float enemyScale = 0.35f, float cooldown = 4.0f, float playerScale = 1.0f)
         {
             if (BulletTimeCooldownRemaining > 0f) return false;
             BulletTimeRemaining = Mathf.Max(0.1f, duration);
             BulletTimeCooldownRemaining = Mathf.Max(BulletTimeRemaining, cooldown);
             _bulletScale = Mathf.Clamp(enemyScale, 0.05f, 1.0f);
+            _bulletPlayerScale = Mathf.Clamp(playerScale, 0.10f, 1.0f);
             RecomputeScale();
             return true;
         }
@@ -104,6 +109,7 @@ namespace BizarreBrigade.Core
         public void EndBulletTime()
         {
             BulletTimeRemaining = 0f;
+            _bulletPlayerScale = 1.0f;
             BulletTimeCooldownRemaining = Mathf.Min(BulletTimeCooldownRemaining, 0.45f);
             RecomputeScale();
         }
@@ -114,11 +120,11 @@ namespace BizarreBrigade.Core
             RecomputeScale();
         }
 
-        public void StartParrySlow(float duration = 0.45f, float enemyScale = 0.18f, float playerScale = 0.55f)
+        public void StartParrySlow(float duration = 0.45f, float enemyScale = 0.18f, float playerScale = 0.38f)
         {
-            ParrySlowRemaining = Mathf.Max(ParrySlowRemaining, Mathf.Clamp(duration, 0.05f, 1.5f));
+            ParrySlowRemaining = Mathf.Max(ParrySlowRemaining, Mathf.Clamp(duration, 0.05f, 3.0f));
             _parryEnemyScale = Mathf.Clamp(enemyScale, 0.05f, 1.0f);
-            _parryPlayerScale = Mathf.Clamp(playerScale, 0.25f, 1.0f);
+            _parryPlayerScale = Mathf.Clamp(playerScale, 0.15f, 1.0f);
             RecomputeScale();
         }
 
@@ -152,11 +158,13 @@ namespace BizarreBrigade.Core
         {
             if (rawDt <= 0f)
             {
+                LastRawDt = 0f;
                 playerDt = 0f;
                 enemyDt = 0f;
                 return;
             }
 
+            LastRawDt = rawDt;
             if (HitstopRemaining > 0f)
             {
                 HitstopRemaining = Mathf.Max(0f, HitstopRemaining - rawDt);
@@ -167,7 +175,9 @@ namespace BizarreBrigade.Core
             }
 
             RecomputeScale();
-            float playerScale = ParrySlowRemaining > 0f ? _parryPlayerScale : 1.0f;
+            float playerScale = 1.0f;
+            if (ParrySlowRemaining > 0f) playerScale = Mathf.Min(playerScale, _parryPlayerScale);
+            if (BulletTimeRemaining > 0f) playerScale = Mathf.Min(playerScale, _bulletPlayerScale);
             playerDt = rawDt * playerScale;
             enemyDt = rawDt * EnemyTimeScale;
 

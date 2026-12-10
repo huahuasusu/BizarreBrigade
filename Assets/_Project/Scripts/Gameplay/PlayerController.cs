@@ -48,6 +48,7 @@ namespace BizarreBrigade.Gameplay
         public ResoniaWallet Resonia { get; private set; } = new ResoniaWallet();
         public float AnomalyBuildupMultiplier => 1f + (Resonia != null ? Resonia.TotalAnomalyBuildupBonus : 0f);
         public Func<bool> IsPointerBlockedByUI { get; set; }
+        public Func<bool> HasAssistCompanionAvailable { get; set; }
 
         public event Action<int, int> OnHPChanged;
         public event Action OnPlayerDied;
@@ -57,7 +58,7 @@ namespace BizarreBrigade.Gameplay
         public event Action<Vector3> OnExtremeEvasionTriggered;
         public event Action<Color, float> OnScreenFlashRequested;
 
-        private enum ParrySeqStage { None, DashToCompanion, RamTarget }
+        private enum ParrySeqStage { None, DashToCompanion, WaitingCompanionHit, SoloRamTarget }
         private ParrySeqStage _parrySeqStage;
         private EnemyAgent _parrySeqTarget;
         private Vector3 _parryMeetPoint;
@@ -312,7 +313,8 @@ namespace BizarreBrigade.Gameplay
             }
             if (_parryCooldownTimer > 0f) _parryCooldownTimer -= dt;
             if (_soloParryHealCooldown > 0f) _soloParryHealCooldown -= dt;
-            if (_dodgeCounterTimer > 0f) _dodgeCounterTimer = Mathf.Max(0f, _dodgeCounterTimer - dt);
+            float counterDt = (CombatClock != null && CombatClock.IsBulletTimeActive && CombatClock.LastRawDt > 0f) ? CombatClock.LastRawDt : dt;
+            if (_dodgeCounterTimer > 0f) _dodgeCounterTimer = Mathf.Max(0f, _dodgeCounterTimer - counterDt);
             if (_parryActiveTimer > 0f)
             {
                 _parryActiveTimer -= dt;
@@ -554,11 +556,11 @@ namespace BizarreBrigade.Gameplay
             if (Stats.Get(StatType.MoveSpeed) > 0f)
             {
                 _dodgeDashDir = dashDir;
-                _dodgeDashTimer = 0.14f;
+                _dodgeDashTimer = 0.16f;
                 _afterimageTimer = 0f;
             }
 
-            VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.65f), 0.25f);
+            VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.65f), 0.28f);
             VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 7);
             AudioManager.Instance?.Play(SfxKind.DodgeWhoosh, 0.40f);
             TryActivateExtremeEvasion();
@@ -570,7 +572,8 @@ namespace BizarreBrigade.Gameplay
             if (_enemyManager == null || CombatClock == null) return false;
             if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.9f)) return false;
             float btDuration = 1.45f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
-            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.25f, cooldown: 1.45f)) return false;
+            // Slow down player & companions (0.42x) along with enemies (0.16x) so the full dodge action is clearly readable
+            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.16f, cooldown: 1.45f, playerScale: 0.42f)) return false;
 
             // Only successful Extreme Evasion opens the time-limited Dodge Counter window
             _dodgeCounterTimer = btDuration;
@@ -603,6 +606,17 @@ namespace BizarreBrigade.Gameplay
             return true;
         }
 
+        public void NotifyParryCompanionCollided(EnemyAgent hitTarget, Vector3 clashPos)
+        {
+            if (_parrySeqStage == ParrySeqStage.None) return;
+            Vector3 pushDir = _parryPushDir;
+            if (hitTarget != null && (hitTarget.transform.position - transform.position).sqrMagnitude > 0.01f)
+            {
+                pushDir = (hitTarget.transform.position - transform.position).normalized;
+            }
+            CompleteParryCollision(pushDir, clashPos);
+        }
+
         private bool TryConsumeActiveParryWindow()
         {
             if (_enemyManager == null || _parrySeqStage != ParrySeqStage.None) return false;
@@ -613,20 +627,21 @@ namespace BizarreBrigade.Gameplay
             Vector3 toTarget = parried.transform.position - transform.position;
             Vector3 pushDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : (Vector3)_facingDir;
 
-            // Phase 1: enter invincibility + interrupt windup + start continuous parry slow-motion + warp nearest companion
-            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.90f);
-            parried.BeginParryStagger(1.55f);
+            // Phase 1: enter invincibility + interrupt windup + slow-mo ALL actors (player/companions 0.36x, enemies 0.12x) until collision
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 1.50f);
+            parried.BeginParryStagger(2.00f);
             _enemyManager.ApplyDaze(parried, Mathf.Max(4f, dazeAmount * 0.25f));
 
             CombatClock?.TriggerHitstop(0.035f);
-            CombatClock?.StartParrySlow(duration: 1.00f, enemyScale: 0.12f, playerScale: 0.80f);
+            CombatClock?.StartParrySlow(duration: 2.20f, enemyScale: 0.12f, playerScale: 0.36f);
             OnScreenFlashRequested?.Invoke(new Color(1f, 0.92f, 0.45f, 0.24f), 0.08f);
             AudioManager.Instance?.Play(SfxKind.ParryClash, 0.45f);
             UpdateFacing(pushDir.x);
 
             OnParrySuccess?.Invoke(parried);
 
-            _parrySeqStage = ParrySeqStage.DashToCompanion;
+            bool hasCompanion = HasAssistCompanionAvailable != null && HasAssistCompanionAvailable();
+            _parrySeqStage = hasCompanion ? ParrySeqStage.DashToCompanion : ParrySeqStage.SoloRamTarget;
             _parrySeqTarget = parried;
             _parryPushDir = pushDir;
             _parryMeetPoint = ArenaBounds.ClampPlayable(transform.position + pushDir * 0.90f);
@@ -650,57 +665,71 @@ namespace BizarreBrigade.Gameplay
 
             if (_parrySeqStage == ParrySeqStage.DashToCompanion)
             {
-                Vector3 nextPos = Vector3.MoveTowards(transform.position, _parryMeetPoint, 20f * dt);
+                Vector3 nextPos = Vector3.MoveTowards(transform.position, _parryMeetPoint, 11.5f * dt);
                 transform.position = ArenaBounds.ClampPlayable(nextPos);
                 _afterimageTimer -= dt;
                 if (_afterimageTimer <= 0f)
                 {
-                    _afterimageTimer = 0.03f;
-                    VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.88f, 0.30f, 0.65f), 0.18f);
+                    _afterimageTimer = 0.025f;
+                    VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.88f, 0.30f, 0.65f), 0.22f);
                 }
 
                 if ((transform.position - _parryMeetPoint).sqrMagnitude <= 0.09f || _parrySeqTimer >= 0.11f)
                 {
-                    // Strike warped companion and launch both toward the target!
+                    // Strike warped companion, triggering assist rocket launch while slow-mo stays active until companion collides!
                     _qBounceTimer = QBounceDuration;
                     VfxManager.Instance?.SpawnBurst(_parryMeetPoint, new Color(1f, 0.92f, 0.42f), 8);
                     AudioManager.Instance?.Play(SfxKind.Bump, 0.50f);
                     OnParryAssistImpact?.Invoke(_parrySeqTarget, targetDir);
-                    _parrySeqStage = ParrySeqStage.RamTarget;
+                    _parrySeqStage = ParrySeqStage.WaitingCompanionHit;
                     _parrySeqTimer = 0f;
                 }
                 return;
             }
 
-            // Stage 2: Ram straight toward target until collision
-            Vector3 ramPos = Vector3.MoveTowards(transform.position, _parrySeqTarget.transform.position, 22f * dt);
+            if (_parrySeqStage == ParrySeqStage.WaitingCompanionHit)
+            {
+                // Player holds stylish slow-mo follow-through until CompanionManager notifies collision (with 0.65s failsafe)
+                Vector3 followPos = Vector3.MoveTowards(transform.position, _parrySeqTarget.transform.position, 2.8f * dt);
+                transform.position = ArenaBounds.ClampPlayable(followPos);
+                if (_parrySeqTimer >= 0.65f)
+                {
+                    Vector3 fallbackClash = Vector3.Lerp(transform.position, _parrySeqTarget.transform.position, 0.65f);
+                    CompleteParryCollision(targetDir, fallbackClash);
+                }
+                return;
+            }
+
+            // SoloRamTarget (Pure Lone-Wolf when 0 companions exist): player rams directly & bounces off
+            Vector3 ramPos = Vector3.MoveTowards(transform.position, _parrySeqTarget.transform.position, 15.5f * dt);
             transform.position = ArenaBounds.ClampPlayable(ramPos);
             _afterimageTimer -= dt;
             if (_afterimageTimer <= 0f)
             {
-                _afterimageTimer = 0.03f;
-                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.90f, 0.38f, 0.68f), 0.20f);
+                _afterimageTimer = 0.025f;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.90f, 0.38f, 0.68f), 0.22f);
             }
 
-            float clashDist = _parrySeqTarget.Radius + 0.85f;
-            if ((_parrySeqTarget.transform.position - transform.position).sqrMagnitude <= clashDist * clashDist || _parrySeqTimer >= 0.18f)
+            float clashDist = _parrySeqTarget.Radius + 0.72f;
+            if ((_parrySeqTarget.transform.position - transform.position).sqrMagnitude <= clashDist * clashDist || _parrySeqTimer >= 0.25f)
             {
-                CompleteParryCollision(targetDir);
+                Vector3 soloBouncePos = ArenaBounds.ClampPlayable(_parrySeqTarget.transform.position - targetDir * (_parrySeqTarget.Radius + 0.76f));
+                transform.position = soloBouncePos;
+                CompleteParryCollision(targetDir, Vector3.Lerp(soloBouncePos, _parrySeqTarget.transform.position, 0.55f));
             }
         }
 
-        private void CompleteParryCollision(Vector3 pushDir)
+        private void CompleteParryCollision(Vector3 pushDir, Vector3 clashPos)
         {
             EnemyAgent parried = _parrySeqTarget;
             _parrySeqStage = ParrySeqStage.None;
             _parrySeqTarget = null;
 
-            // Slow-motion finishes right on collision impact!
+            // Slow-motion finishes ONLY when the collision actually lands!
             CombatClock?.EndParrySlow();
             if (parried == null || parried.IsDead) return;
 
             CombatClock?.TriggerHitstop(0.055f);
-            Vector3 clashPos = Vector3.Lerp(transform.position, parried.transform.position, 0.55f);
             VfxManager.Instance?.SpawnParryClash(clashPos);
             OnScreenFlashRequested?.Invoke(new Color(1f, 0.90f, 0.42f, 0.26f), 0.09f);
             FloatingTextManager.Instance?.SpawnText(clashPos + Vector3.up * 0.85f, "✦ 支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);

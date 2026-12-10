@@ -495,9 +495,12 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.IsFalse(clock.IsParrySlowActive);
             Assert.AreEqual(1.0f, clock.EnemyTimeScale, 0.001f);
 
-            // EndBulletTime restores 1.0x immediately upon early Dodge Counter
-            Assert.IsTrue(clock.TryTriggerBulletTime(duration: 1.45f, enemyScale: 0.25f, cooldown: 1.45f));
+            // EndBulletTime restores 1.0x immediately upon early Dodge Counter, and playerScale slows player+companions
+            Assert.IsTrue(clock.TryTriggerBulletTime(duration: 1.45f, enemyScale: 0.16f, cooldown: 1.45f, playerScale: 0.42f));
             Assert.IsTrue(clock.IsBulletTimeActive);
+            clock.Step(0.10f, out float btPlayerDt, out float btEnemyDt);
+            Assert.AreEqual(0.042f, btPlayerDt, 0.001f);
+            Assert.AreEqual(0.016f, btEnemyDt, 0.001f);
             clock.EndBulletTime();
             Assert.IsFalse(clock.IsBulletTimeActive);
             Assert.AreEqual(1.0f, clock.EnemyTimeScale, 0.001f);
