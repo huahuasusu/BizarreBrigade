@@ -508,7 +508,6 @@ namespace BizarreBrigade.Gameplay
             IsChainQteActive = true;
             CombatClock.StartChainSlow(2.5f, 0.20f);
             AudioManager.Instance?.Play(SfxKind.ChainTrigger, 0.62f);
-            if (Camera.main != null) Camera.main.GetComponent<CameraFollow2D>()?.TriggerPunchZoom(-0.78f, 0.45f);
             hud?.TriggerScreenFlash(new Color(1f, 0.84f, 0.22f, 0.28f), 0.14f);
 
             var comps = companionManager != null ? companionManager.Companions : null;

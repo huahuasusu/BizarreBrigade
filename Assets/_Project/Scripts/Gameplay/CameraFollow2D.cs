@@ -70,8 +70,10 @@ namespace BizarreBrigade.Gameplay
                 if (_zoomTimer > 0f)
                 {
                     _zoomTimer -= udt;
-                    float ratio = Mathf.Clamp01(_zoomTimer / _zoomDuration);
-                    _cam.orthographicSize = Mathf.Max(3.4f, _baseOrthoSize + _zoomOffset * (ratio * ratio));
+                    float progress = 1f - Mathf.Clamp01(_zoomTimer / _zoomDuration);
+                    float bell = Mathf.Sin(progress * Mathf.PI);
+                    float targetOrtho = Mathf.Max(3.6f, _baseOrthoSize + _zoomOffset * bell);
+                    _cam.orthographicSize = Mathf.Lerp(_cam.orthographicSize, targetOrtho, 1f - Mathf.Exp(-14f * udt));
                 }
                 else if (Mathf.Abs(_cam.orthographicSize - _baseOrthoSize) > 0.002f)
                 {

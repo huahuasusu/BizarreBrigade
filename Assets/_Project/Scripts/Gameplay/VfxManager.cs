@@ -217,10 +217,13 @@ namespace BizarreBrigade.Gameplay
             float baseAngle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
             Color primary = extreme ? new Color(0.28f, 0.96f, 1f, 1f) : new Color(0.65f, 0.96f, 1f, 1f);
             Color accent = extreme ? new Color(1f, 0.88f, 0.26f, 1f) : Color.white;
-            SpawnOverlay(_slashBeamSprite, pos, baseAngle + 28f, new Vector3(0.9f, 0.6f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.35f, 1f), primary, 0.20f, spinSpeed: 0f, sortingOrder: 12);
-            SpawnOverlay(_slashBeamSprite, pos, baseAngle - 28f, new Vector3(0.9f, 0.6f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.35f, 1f), accent, 0.20f, spinSpeed: 0f, sortingOrder: 12);
-            SpawnShockwaveRing(pos, primary, 0.35f, extreme ? 4.2f : 2.8f, 0.24f);
-            SpawnBurst(pos, primary, extreme ? 14 : 8);
+            SpawnOverlay(_slashBeamSprite, pos, baseAngle + 26f, new Vector3(0.9f, 0.55f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.25f, 1f), primary, 0.20f, spinSpeed: 0f, sortingOrder: 12);
+            SpawnOverlay(_slashBeamSprite, pos, baseAngle - 26f, new Vector3(0.9f, 0.55f, 1f), new Vector3(extreme ? 4.8f : 3.4f, 1.25f, 1f), accent, 0.20f, spinSpeed: 0f, sortingOrder: 12);
+            if (_crossStarSprite != null)
+            {
+                SpawnOverlay(_crossStarSprite, pos, baseAngle, Vector3.one * 0.45f, Vector3.one * (extreme ? 2.6f : 1.9f), Color.white, 0.16f, spinSpeed: 160f, sortingOrder: 12);
+            }
+            SpawnBurst(pos, primary, extreme ? 12 : 7);
         }
 
         public void SpawnShockwaveRing(Vector3 pos, Color color, float startScale = 0.4f, float endScale = 3.8f, float duration = 0.28f)
@@ -243,10 +246,8 @@ namespace BizarreBrigade.Gameplay
 
         public void SpawnExtremeEvasionVfx(Vector3 pos)
         {
-            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * 0.5f, Vector3.one * 3.2f, new Color(0.35f, 0.96f, 1f, 1f), 0.26f, spinSpeed: -220f, sortingOrder: 12);
-            SpawnShockwaveRing(pos, new Color(0.28f, 0.96f, 1f, 0.95f), 0.45f, 5.4f, 0.34f);
-            SpawnShockwaveRing(pos, new Color(0.75f, 0.98f, 1f, 0.90f), 0.30f, 3.4f, 0.22f);
-            SpawnBurst(pos, new Color(0.32f, 0.95f, 1f), 14);
+            SpawnOverlay(_crossStarSprite, pos, 0f, Vector3.one * 0.4f, Vector3.one * 2.8f, new Color(0.35f, 0.96f, 1f, 1f), 0.22f, spinSpeed: -200f, sortingOrder: 12);
+            SpawnBurst(pos, new Color(0.32f, 0.95f, 1f), 10);
         }
 
         public void SpawnChainSlashExplosion(Vector3 pos, Color primary, Color accent)

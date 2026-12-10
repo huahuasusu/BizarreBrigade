@@ -484,8 +484,7 @@ namespace BizarreBrigade.Gameplay
             VfxManager.Instance?.SpawnDodgeCounterVfx(cleaveCenter, attackDir, extreme);
             CombatClock?.TriggerHitstop(extreme ? 0.055f : 0.03f);
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(extreme ? -0.74f : -0.45f, 0.22f);
-            _camFollow?.TriggerDirectionKick(attackDir, extreme ? 0.36f : 0.22f);
+            _camFollow?.TriggerDirectionKick(attackDir, extreme ? 0.30f : 0.18f);
             OnScreenFlashRequested?.Invoke(extreme ? new Color(0.32f, 0.96f, 1f, 0.24f) : new Color(0.75f, 0.96f, 1f, 0.14f), 0.09f);
             AudioManager.Instance?.Play(extreme ? SfxKind.ChainFinisher : SfxKind.Crit, 0.62f);
 
@@ -579,8 +578,6 @@ namespace BizarreBrigade.Gameplay
             _dodgeCounterTimer = btDuration;
             _extremeDodgeCounter = true;
             VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
-            if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(-0.65f, 0.26f);
             OnScreenFlashRequested?.Invoke(new Color(0.24f, 0.95f, 1f, 0.24f), 0.12f);
             FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
             AudioManager.Instance?.Play(SfxKind.ExtremeEvasion, 0.65f);
@@ -736,8 +733,7 @@ namespace BizarreBrigade.Gameplay
             AudioManager.Instance?.Play(SfxKind.ParryClash, 0.72f);
 
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(-0.82f, 0.24f);
-            _camFollow?.TriggerDirectionKick(pushDir, 0.44f);
+            _camFollow?.TriggerDirectionKick(pushDir, 0.38f);
             _camFollow?.TriggerShake(0.11f, 0.10f);
 
             // Monster visible reaction: heavy stagger knockback + remaining Daze
