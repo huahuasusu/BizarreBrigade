@@ -98,6 +98,7 @@ namespace BizarreBrigade.Gameplay
                         {
                             enemy.TakeDamage(res.FinalDamage, p.transform.position);
                             if (p.AppliesSlow) enemy.ApplySlow(2.0f);
+                            if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 3f);
                             AudioManager.Instance?.Play(res.IsCrit ? SfxKind.Crit : SfxKind.Hit, res.IsCrit ? 0.35f : 0.22f);
                             FloatingTextManager.Instance?.SpawnText(
                                 enemy.transform.position,

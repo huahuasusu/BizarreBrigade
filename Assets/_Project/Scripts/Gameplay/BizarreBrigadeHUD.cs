@@ -27,6 +27,9 @@ namespace BizarreBrigade.Gameplay
         private Vector2 _detailScroll;
         private string _selectedCharId = "AGong";
 
+        public bool IsPointerOverBlockingUI { get; private set; }
+        public bool IsPointerOverChainButtons { get; private set; }
+
         public void Initialize(
             GameManager gm,
             PlayerController player,
@@ -85,8 +88,11 @@ namespace BizarreBrigade.Gameplay
             GamePhase phase = _gm.StateMachine.CurrentPhase;
             if (phase == GamePhase.Combat)
             {
+                DrawCombatVignette(t, vw, vh);
+                DrawActionControlPills(t, vw, vh);
                 DrawBossBar(t, vw, vh);
                 DrawOffscreenChestIndicators(t, vw, vh, scale);
+                DrawChainQteOverlay(t, vw, vh);
             }
             else if (phase == GamePhase.Shop)
             {
@@ -219,7 +225,11 @@ namespace BizarreBrigade.Gameplay
 
             DrawSynergyPills(t, vw - 266, 56);
 
-            // --- Bottom-Right Quick Controls ---
+            // Bottom-Right Quick Controls & blocking-UI pointer tracking
+            Vector2 guiMouse = Event.current != null ? Event.current.mousePosition : new Vector2(-9999f, -9999f);
+            bool overControls = guiMouse.x >= vw - 252f && guiMouse.y >= vh - 56f;
+            IsPointerOverBlockingUI = _detailOpen || _gm.IsChainQteActive || overControls;
+
             string muteLabel = AudioManager.Instance != null && AudioManager.Instance.IsMuted ? "[M] 音效: 关" : "[M] 音效: 开";
             if (GUI.Button(new Rect(vw - 242, vh - 46, 110, 32), muteLabel, t.ButtonStyle))
             {
@@ -241,9 +251,10 @@ namespace BizarreBrigade.Gameplay
 
             float bw = Mathf.Min(580f, vw - 120f);
             float bx = (vw - bw) * 0.5f;
-            float by = vh - 74f;
+            float by = vh - 102f;
 
-            t.DrawPanel(new Rect(bx - 12f, by - 10f, bw + 24f, 64f), t.PanelStyle);
+            float panelH = (!boss.IsFriendlyKind && boss.Daze.HasDazeBar) ? 70f : 64f;
+            t.DrawPanel(new Rect(bx - 12f, by - 10f, bw + 24f, panelH), t.PanelStyle);
 
             Texture2D bossTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.EnemyBoss)?.texture;
             t.DrawFramedSpriteBadge(new Rect(bx - 2f, by - 2f, 48f, 48f), bossTex, ProceduralUITheme.RedText, ProceduralUITheme.RecessedWellBg);
@@ -267,6 +278,126 @@ namespace BizarreBrigade.Gameplay
                 fillEndCol,
                 friendlyBoss ? "助阵中 ♥" : $"{ratio * 100f:F0}%",
                 t.BadgeTextStyle);
+
+            if (!friendlyBoss && boss.Daze.HasDazeBar)
+            {
+                float dazeRatio = boss.Daze.DazeRatio;
+                string dazeTxt = boss.Daze.IsStunned
+                    ? $"失衡瘫痪 (150%易伤) {boss.Daze.StunRemaining:F1}s"
+                    : $"失衡值 {dazeRatio * 100f:F0}%";
+                Color dazeStart = boss.Daze.IsStunned ? new Color(1f, 0.92f, 0.38f, 1f) : new Color(0.98f, 0.62f, 0.16f, 1f);
+                Color dazeEnd = boss.Daze.IsStunned ? new Color(1f, 0.72f, 0.18f, 1f) : new Color(0.84f, 0.42f, 0.10f, 1f);
+                t.DrawProgressBar(
+                    new Rect(barX, by + 44f, barW, 11f),
+                    dazeRatio,
+                    dazeStart,
+                    dazeEnd,
+                    dazeTxt,
+                    t.BadgeTextStyle);
+            }
+        }
+
+        private void DrawCombatVignette(ProceduralUITheme t, float vw, float vh)
+        {
+            if (_gm.CombatClock.IsBulletTimeActive)
+            {
+                Color prev = GUI.color;
+                GUI.color = new Color(0.18f, 0.88f, 0.98f, 0.24f);
+                const float border = 14f;
+                GUI.DrawTexture(new Rect(0, 0, vw, border), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(0, vh - border, vw, border), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(0, border, border, vh - border * 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(vw - border, border, border, vh - border * 2f), Texture2D.whiteTexture);
+                GUI.color = prev;
+
+                t.DrawPanel(new Rect(vw * 0.5f - 115f, 82f, 230f, 26f), t.PillActiveStyle);
+                ProceduralUITheme.DrawOutlinedText(
+                    new Rect(vw * 0.5f - 115f, 82f, 230f, 26f),
+                    $"极限视域 · 敌慢放 {_gm.CombatClock.EnemyTimeScale:F2}x",
+                    t.BadgeTextStyle,
+                    new Color(0.42f, 0.96f, 1f),
+                    Color.black,
+                    1.1f);
+            }
+            else if (_gm.SelectedDifficulty == DifficultyMode.Hardcore
+                && _enemies != null && _enemies.ActiveBoss != null
+                && !_enemies.ActiveBoss.IsDead && !_enemies.ActiveBoss.IsFriendlyKind
+                && _gm.StateMachine.WaveTimeRemaining <= 0.15f)
+            {
+                t.DrawPanel(new Rect(vw * 0.5f - 140f, 82f, 280f, 26f), t.RecessedStyle);
+                ProceduralUITheme.DrawOutlinedText(
+                    new Rect(vw * 0.5f - 140f, 82f, 280f, 26f),
+                    "硬核讨伐：击败 Boss 方可过关！",
+                    t.BadgeTextStyle,
+                    ProceduralUITheme.RedText,
+                    Color.black,
+                    1.1f);
+            }
+        }
+
+        private void DrawActionControlPills(ProceduralUITheme t, float vw, float vh)
+        {
+            if (_player == null) return;
+            float baseX = 18f;
+            float baseY = vh - 46f;
+
+            string dodgeTxt = _player.DodgeCooldownRemaining > 0.05f
+                ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
+                : (_player.HasCounterShotReady ? "[极限反击就绪!]" : "[右键/Shift] 闪避");
+            t.DrawPanel(new Rect(baseX, baseY, 152f, 32f), _player.DodgeCooldownRemaining <= 0.05f ? t.PillActiveStyle : t.RecessedStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(baseX, baseY, 152f, 32f), dodgeTxt, t.BadgeTextStyle, _player.HasCounterShotReady ? ProceduralUITheme.CyanText : Color.white, Color.black);
+
+            string parryTxt = _player.ParryCooldownRemaining > 0.05f
+                ? $"[Space] 弹反 {_player.ParryCooldownRemaining:F1}s"
+                : "[Space] 弹反";
+            t.DrawPanel(new Rect(baseX + 160f, baseY, 118f, 32f), _player.ParryCooldownRemaining <= 0.05f ? t.PillGoldStyle : t.RecessedStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(baseX + 160f, baseY, 118f, 32f), parryTxt, t.BadgeTextStyle, Color.white, Color.black);
+
+            if (_player.CurrentLoneWolfBonus.EmptySlots > 0)
+            {
+                string lwTxt = _player.CurrentLoneWolfBonus.IsPureSolo
+                    ? $"孤狼单通 +{_player.CurrentLoneWolfBonus.DamagePctBonus * 100f:F0}%伤"
+                    : $"空槽×{_player.CurrentLoneWolfBonus.EmptySlots} +{_player.CurrentLoneWolfBonus.DamagePctBonus * 100f:F0}%伤";
+                t.DrawPanel(new Rect(baseX + 286f, baseY, 146f, 32f), t.SlotPurpleStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(baseX + 286f, baseY, 146f, 32f), lwTxt, t.BadgeTextStyle, new Color(0.92f, 0.84f, 1f), Color.black);
+            }
+        }
+
+        private void DrawChainQteOverlay(ProceduralUITheme t, float vw, float vh)
+        {
+            IsPointerOverChainButtons = false;
+            if (!_gm.IsChainQteActive) return;
+
+            float panelW = 540f;
+            float panelH = 152f;
+            float px = (vw - panelW) * 0.5f;
+            float py = vh * 0.56f;
+
+            Vector2 guiMouse = Event.current != null ? Event.current.mousePosition : new Vector2(-9999f, -9999f);
+            IsPointerOverChainButtons = new Rect(px, py, panelW, panelH).Contains(guiMouse);
+
+            t.DrawPanel(new Rect(px, py, panelW, panelH), t.ModalStyle);
+            ProceduralUITheme.DrawOutlinedText(
+                new Rect(px, py + 8f, panelW, 24f),
+                $"⚡ 连携技触发！选择出战技 ({_gm.ChainQteRemaining:F1}s)",
+                t.SubTitleStyle,
+                ProceduralUITheme.AmberText,
+                Color.black,
+                1.3f);
+
+            float cardW = 240f;
+            float cardH = 82f;
+            Rect leftRect = new Rect(px + 20f, py + 46f, cardW, cardH);
+            Rect rightRect = new Rect(px + panelW - 20f - cardW, py + 46f, cardW, cardH);
+
+            if (GUI.Button(leftRect, $"[左键 / Q]\n{_gm.ChainLeftTitle}", t.PrimaryButtonStyle))
+            {
+                _gm.TriggerChainQteChoice(0);
+            }
+            if (GUI.Button(rightRect, $"[右键 / R]\n{_gm.ChainRightTitle}", t.AccentButtonStyle))
+            {
+                _gm.TriggerChainQteChoice(1);
+            }
         }
 
         private void DrawOffscreenChestIndicators(ProceduralUITheme t, float vw, float vh, float scale)
@@ -809,9 +940,16 @@ namespace BizarreBrigade.Gameplay
             t.DrawPanel(new Rect(wellRect.x + pillW + 12f, growthY, pillW, growthRowH), t.RecessedStyle);
             ProceduralUITheme.DrawShadowText(new Rect(wellRect.x + pillW + 26f, growthY + 8f, pillW - 28f, 22f), rightTrait, t.LabelStyle, Color.white, Color.black);
 
-            // Full-width bottom action button matching "按[J]键继续"
+            // Difficulty Mode Toggle + Action Button
             float btnY = growthY + growthRowH + 12f;
-            if (GUI.Button(new Rect(x + 36f, btnY, w - 72f, footerBtnH), "按 [J] / [Enter] 键开始", t.PrimaryButtonStyle))
+            float diffW = 248f;
+            bool isHardcore = _gm.SelectedDifficulty == DifficultyMode.Hardcore;
+            string diffTxt = isHardcore ? "模式: 硬核 (Boss必杀·高爆率)" : "模式: 普通 (倒计时过关)";
+            if (GUI.Button(new Rect(x + 36f, btnY, diffW, footerBtnH), diffTxt, isHardcore ? t.AccentButtonStyle : t.ButtonStyle))
+            {
+                _gm.SelectedDifficulty = isHardcore ? DifficultyMode.Normal : DifficultyMode.Hardcore;
+            }
+            if (GUI.Button(new Rect(x + 48f + diffW, btnY, w - 84f - diffW, footerBtnH), "按 [J] / [Enter] 键开始", t.PrimaryButtonStyle))
             {
                 _gm.StartRun(_selectedCharId);
             }

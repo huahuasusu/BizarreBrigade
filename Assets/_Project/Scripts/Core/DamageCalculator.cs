@@ -10,6 +10,7 @@ namespace BizarreBrigade.Core
         public float CritDamage { get; }
         public float TargetArmor { get; }
         public float TargetDodgeRate { get; }
+        public float TargetDazeMultiplier { get; }
         public bool TargetIsInvincible { get; }
         public bool TargetIsDead { get; }
         public bool CanCrit { get; }
@@ -24,13 +25,15 @@ namespace BizarreBrigade.Core
             bool targetIsInvincible = false,
             bool targetIsDead = false,
             bool canCrit = true,
-            bool canDodge = false)
+            bool canDodge = false,
+            float targetDazeMultiplier = 1f)
         {
             RawDamage = rawDamage;
             CritRate = critRate;
             CritDamage = critDamage;
             TargetArmor = targetArmor;
             TargetDodgeRate = targetDodgeRate;
+            TargetDazeMultiplier = targetDazeMultiplier;
             TargetIsInvincible = targetIsInvincible;
             TargetIsDead = targetIsDead;
             CanCrit = canCrit;
@@ -80,6 +83,11 @@ namespace BizarreBrigade.Core
             {
                 dmg *= Mathf.Max(1f, req.CritDamage);
                 isCrit = true;
+            }
+
+            if (req.TargetDazeMultiplier > 0f && Math.Abs(req.TargetDazeMultiplier - 1f) > 0.0001f)
+            {
+                dmg *= req.TargetDazeMultiplier;
             }
 
             // Armor mitigation: 100 / (100 + Armor * 5), clamped against extreme negative armor

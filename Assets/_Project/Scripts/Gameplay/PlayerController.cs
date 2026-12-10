@@ -35,15 +35,33 @@ namespace BizarreBrigade.Gameplay
         public Vector2 FacingDirection => _facingDir;
         public bool IsSpriteFlippedX => _sr != null && _sr.flipX;
         public bool SpriteFacesLeft => _spriteFacesLeft;
+        public float DodgeCooldownRemaining => _dodgeCooldownTimer;
+        public float ParryCooldownRemaining => _parryCooldownTimer;
+        public bool IsDodgeWindowActive => _dodgeActiveTimer > 0f;
+        public bool IsParryWindowActive => _parryActiveTimer > 0f;
+        public bool HasCounterShotReady => _counterShotReady;
+        public ActionCombatClock CombatClock { get; set; }
+        public LoneWolfSummary CurrentLoneWolfBonus { get; private set; }
+        public Func<bool> IsPointerBlockedByUI { get; set; }
 
         public event Action<int, int> OnHPChanged;
         public event Action OnPlayerDied;
         public event Action<Vector3, Vector2, float> OnBumpSwing;
+        public event Action<EnemyAgent> OnParrySuccess;
+        public event Action<Vector3> OnExtremeEvasionTriggered;
 
         private float _invincibleTimer;
         private float _attackTimer;
         private float _hurtFeedbackTimer;
         private float _bumpCooldownTimer;
+        private float _dodgeCooldownTimer;
+        private float _dodgeActiveTimer;
+        private float _dodgeDashTimer;
+        private float _parryCooldownTimer;
+        private float _parryActiveTimer;
+        private float _soloParryHealCooldown;
+        private bool _counterShotReady;
+        private Vector2 _dodgeDashDir;
         private float _qBounceTimer;
         private float _regenAccumulator;
         private const float QBounceDuration = 0.20f;
@@ -57,6 +75,7 @@ namespace BizarreBrigade.Gameplay
         private float _turnSquashTimer;
         private float _locomotionRotZ;
         private Vector3 _locomotionScale = Vector3.one;
+        private readonly object _loneWolfModifierSource = new object();
         private SpriteRenderer _sr;
         private MaterialPropertyBlock _mpb;
         private Material _hitFlashMat;
@@ -258,12 +277,29 @@ namespace BizarreBrigade.Gameplay
 
             if (_invincibleTimer > 0f) _invincibleTimer -= dt;
             if (_bumpCooldownTimer > 0f) _bumpCooldownTimer -= dt;
+            if (_dodgeCooldownTimer > 0f) _dodgeCooldownTimer -= dt;
+            if (_dodgeActiveTimer > 0f) _dodgeActiveTimer -= dt;
+            if (_dodgeDashTimer > 0f)
+            {
+                _dodgeDashTimer -= dt;
+                transform.position = ArenaBounds.ClampPlayable(transform.position + (Vector3)(_dodgeDashDir * (14.5f * dt)));
+            }
+            if (_parryCooldownTimer > 0f) _parryCooldownTimer -= dt;
+            if (_soloParryHealCooldown > 0f) _soloParryHealCooldown -= dt;
+            if (_parryActiveTimer > 0f)
+            {
+                _parryActiveTimer -= dt;
+                if (TryConsumeActiveParryWindow())
+                {
+                    _parryActiveTimer = 0f;
+                }
+            }
 
             UpdateHPRegen(dt);
             UpdateHurtFeedback(dt);
             UpdateQBounce(dt);
             HandleMovement(dt);
-            HandleBumpInput();
+            HandleActionInputs();
             TickBoundModules(dt);
             HandleAutoAttack(dt);
         }
@@ -304,16 +340,64 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        private void HandleBumpInput()
+        public void ApplyLoneWolfModifiers(int maxCompanions, int activeCompanions)
         {
-            if (_bumpCooldownTimer > 0f) return;
-            if (!Input.GetKeyDown(KeyCode.J)) return;
+            Stats.RemoveModifiersFromSource(_loneWolfModifierSource);
+            float mastery = Stats.GetByKey("lone_wolf_mastery");
+            CurrentLoneWolfBonus = LoneWolfCalculator.Evaluate(maxCompanions, activeCompanions, mastery);
+
+            if (CurrentLoneWolfBonus.DamagePctBonus > 0f)
+                Stats.AddModifier(new StatModifier(StatType.DamagePct, ModifierType.Flat, CurrentLoneWolfBonus.DamagePctBonus, _loneWolfModifierSource));
+            if (CurrentLoneWolfBonus.AttackSpeedBonus > 0f)
+                Stats.AddModifier(new StatModifier(StatType.AttackSpeed, ModifierType.Flat, CurrentLoneWolfBonus.AttackSpeedBonus, _loneWolfModifierSource));
+            if (CurrentLoneWolfBonus.CritRateBonus > 0f)
+                Stats.AddModifier(new StatModifier(StatType.CritRate, ModifierType.Flat, CurrentLoneWolfBonus.CritRateBonus, _loneWolfModifierSource));
+        }
+
+        private void HandleActionInputs()
+        {
+            bool pointerBlocked = IsPointerBlockedByUI != null && IsPointerBlockedByUI();
+            if (Input.GetKeyDown(KeyCode.J) || (!pointerBlocked && Input.GetMouseButtonDown(0)))
+            {
+                Vector2? aimDir = (!pointerBlocked && Input.GetMouseButtonDown(0)) ? GetMouseAimDirection() : null;
+                TryTriggerBump(aimDir);
+            }
+
+            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift) || (!pointerBlocked && Input.GetMouseButtonDown(1)))
+            {
+                Vector2? aimDir = (!pointerBlocked && Input.GetMouseButtonDown(1)) ? GetMouseAimDirection() : null;
+                TryTriggerDodge(aimDir);
+            }
+
+            if (Input.GetKeyDown(KeyCode.Space))
+            {
+                TryTriggerParry();
+            }
+        }
+
+        private Vector2? GetMouseAimDirection()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return null;
+            Vector3 screenPos = Input.mousePosition;
+            screenPos.z = Mathf.Abs(cam.transform.position.z - transform.position.z);
+            Vector3 worldPos = cam.ScreenToWorldPoint(screenPos);
+            worldPos.z = 0f;
+            Vector2 delta = (Vector2)(worldPos - transform.position);
+            return delta.sqrMagnitude > 0.02f ? delta.normalized : (Vector2?)null;
+        }
+
+        public bool TryTriggerBump(Vector2? explicitDir = null)
+        {
+            if (IsDead || _bumpCooldownTimer > 0f) return false;
 
             _bumpCooldownTimer = 0.42f;
             _qBounceTimer = QBounceDuration;
             Vector3 swingOrigin = transform.position;
             Vector2 moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
-            Vector2 pushDir = moveInput.sqrMagnitude > 0.01f ? moveInput.normalized : Vector2.zero;
+            Vector2 pushDir = explicitDir.HasValue && explicitDir.Value.sqrMagnitude > 0.01f
+                ? explicitDir.Value.normalized
+                : (moveInput.sqrMagnitude > 0.01f ? moveInput.normalized : Vector2.zero);
 
             // Only lunge forward if character is allowed to move (prevents DaiDai inchworm exploit)
             if (Stats.Get(StatType.MoveSpeed) > 0f)
@@ -329,6 +413,140 @@ namespace BizarreBrigade.Gameplay
 
             OnBumpSwing?.Invoke(swingOrigin, pushDir, 2.2f);
             AudioManager.Instance?.Play(SfxKind.Bump, 0.42f);
+            return true;
+        }
+
+        public bool TryTriggerDodge(Vector2? explicitDir = null)
+        {
+            if (IsDead || _dodgeCooldownTimer > 0f) return false;
+
+            float cdr = 1f - CurrentLoneWolfBonus.ActionCooldownReduction;
+            _dodgeCooldownTimer = 1.10f * Mathf.Clamp(cdr, 0.4f, 1f);
+            _dodgeActiveTimer = 0.25f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.25f);
+            _lastFeedbackWasDodge = true;
+            _hurtFeedbackTimer = Mathf.Max(_hurtFeedbackTimer, 0.20f);
+
+            Vector2 moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            Vector2 dashDir = explicitDir.HasValue && explicitDir.Value.sqrMagnitude > 0.01f
+                ? explicitDir.Value.normalized
+                : (moveInput.sqrMagnitude > 0.01f ? moveInput.normalized : _facingDir);
+            if (dashDir.sqrMagnitude <= 0.01f) dashDir = Vector2.right;
+
+            UpdateFacing(dashDir.x);
+            if (Stats.Get(StatType.MoveSpeed) > 0f)
+            {
+                _dodgeDashDir = dashDir;
+                _dodgeDashTimer = 0.14f;
+            }
+
+            VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 6);
+            TryActivateExtremeEvasion();
+            return true;
+        }
+
+        private bool TryActivateExtremeEvasion()
+        {
+            if (_enemyManager == null || CombatClock == null) return false;
+            if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.8f)) return false;
+            if (!CombatClock.TryTriggerBulletTime(duration: 1.2f, enemyScale: 0.35f, cooldown: 4.0f)) return false;
+
+            _counterShotReady = true;
+            VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.25f, 0.95f, 1f), 12);
+            FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
+            AudioManager.Instance?.Play(SfxKind.Crit, 0.45f);
+            OnExtremeEvasionTriggered?.Invoke(transform.position);
+            return true;
+        }
+
+        public bool TryTriggerParry()
+        {
+            if (IsDead || _parryCooldownTimer > 0f) return false;
+
+            float cdr = 1f - CurrentLoneWolfBonus.ActionCooldownReduction;
+            _parryCooldownTimer = 0.80f * Mathf.Clamp(cdr, 0.4f, 1f);
+            _parryActiveTimer = 0.28f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.20f);
+            _qBounceTimer = QBounceDuration * 0.7f;
+            VfxManager.Instance?.SpawnBurst(transform.position, new Color(1f, 0.88f, 0.25f), 5);
+
+            if (TryConsumeActiveParryWindow())
+            {
+                _parryActiveTimer = 0f;
+            }
+            return true;
+        }
+
+        private bool TryConsumeActiveParryWindow()
+        {
+            if (_enemyManager == null) return false;
+            EnemyAgent parried = _enemyManager.FindNearestYellowParryTarget(transform.position, 3.8f);
+            if (parried == null) return false;
+
+            float dazeAmount = parried.IsBoss ? 48f : 65f;
+            _enemyManager.InterruptEnemyFromParry(parried, dazeAmount);
+            CombatClock?.TriggerHitstop(0.06f);
+            _camFollow?.TriggerShake(0.18f, 0.14f);
+            VfxManager.Instance?.SpawnBurst(parried.transform.position, new Color(1f, 0.85f, 0.20f), 12);
+            FloatingTextManager.Instance?.SpawnText(parried.transform.position + Vector3.up * 0.85f, "支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);
+            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
+
+            if (CurrentLoneWolfBonus.IsPureSolo)
+            {
+                // Pure Lone-Wolf golden counter cleave + heal with 5s internal cooldown
+                float soloDmg = (18f + baseWeaponDamage * 2.2f) * (1f + Stats.Get(StatType.DamagePct));
+                var res = DamageCalculator.Resolve(new DamageRequest(soloDmg, Stats.Get(StatType.CritRate) + 0.35f, Stats.Get(StatType.CritDamage)));
+                if (!res.WasIgnored)
+                {
+                    parried.TakeDamage(res.FinalDamage, transform.position);
+                    FloatingTextManager.Instance?.SpawnText(parried.transform.position, $"{res.FinalDamage}!", new Color(1f, 0.86f, 0.24f), isBig: true);
+                }
+                if (_soloParryHealCooldown <= 0f)
+                {
+                    _soloParryHealCooldown = 5.0f;
+                    Heal(1);
+                }
+            }
+
+            OnParrySuccess?.Invoke(parried);
+            return true;
+        }
+
+        public void ExecuteSoloChainSkill(int optionIndex, EnemyAgent target)
+        {
+            if (target == null || target.IsDead) return;
+            Vector3 center = target.transform.position;
+            float dmg = (28f + baseWeaponDamage * 3.0f) * (1f + Stats.Get(StatType.DamagePct));
+            var res = DamageCalculator.Resolve(new DamageRequest(dmg, Mathf.Max(0.45f, Stats.Get(StatType.CritRate)), Stats.Get(StatType.CritDamage)));
+
+            if (optionIndex == 0)
+            {
+                Vector3 dir = (center - transform.position).sqrMagnitude > 0.04f ? (center - transform.position).normalized : (Vector3)_facingDir;
+                if (Stats.Get(StatType.MoveSpeed) > 0f)
+                {
+                    transform.position = ArenaBounds.ClampPlayable(center - dir * 1.0f);
+                    UpdateFacing(dir.x);
+                }
+                VfxManager.Instance?.SpawnBurst(center, new Color(1f, 0.84f, 0.22f), 14);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.9f, "孤狼 · 破军斩!", new Color(1f, 0.86f, 0.25f), isBig: true);
+            }
+            else if (_projectileManager != null)
+            {
+                for (int k = -2; k <= 2; k++)
+                {
+                    Vector2 fanDir = Quaternion.Euler(0f, 0f, k * 14f) * (Vector2)(center - transform.position).normalized;
+                    _projectileManager.SpawnProjectile(transform.position, fanDir, dmg * 0.45f, 0.5f, Stats.Get(StatType.CritDamage), pierce: 3, speed: 15f);
+                }
+                VfxManager.Instance?.SpawnBurst(center, new Color(0.35f, 0.92f, 1f), 12);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.9f, "孤狼 · 裂空炮!", new Color(0.45f, 0.95f, 1f), isBig: true);
+            }
+
+            if (!res.WasIgnored)
+            {
+                target.TakeDamage(res.FinalDamage, transform.position);
+                FloatingTextManager.Instance?.SpawnText(center + Vector3.up * 0.4f, $"{res.FinalDamage}!", new Color(1f, 0.85f, 0.2f), isBig: true);
+            }
+            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
         }
 
         private void UpdateQBounce(float dt)
@@ -563,6 +781,16 @@ namespace BizarreBrigade.Gameplay
             }
             int count = Stats.GetInt(StatType.ProjectileCount);
             int pierce = Stats.GetInt(StatType.Pierce);
+            float shotDmg = dmg;
+            float shotCrit = critRate;
+            if (_counterShotReady)
+            {
+                _counterShotReady = false;
+                shotDmg *= 2.0f;
+                shotCrit = 1.0f;
+                pierce += 2;
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.65f, "极限反击!", new Color(0.42f, 0.96f, 1f), isBig: false);
+            }
 
             for (int i = 0; i < count; i++)
             {
@@ -571,8 +799,8 @@ namespace BizarreBrigade.Gameplay
                 _projectileManager.SpawnProjectile(
                     transform.position,
                     dir,
-                    dmg,
-                    critRate,
+                    shotDmg,
+                    shotCrit,
                     critDmg,
                     pierce);
             }

@@ -67,8 +67,10 @@ namespace BizarreBrigade.Gameplay
         public IReadOnlyList<EnemyAgent> ActiveEnemies => _activeEnemies;
         public int ActiveCount => _activeEnemies.Count;
         public EnemyAgent ActiveBoss { get; private set; }
+        public bool HardcoreMode { get; set; }
         public event Action<bool> OnEnemyKilled; // param: isBoss
         public event Action<EnemyAgent> OnEnemyDefeated;
+        public event Action<EnemyAgent> OnEnemyStunned;
 
         public void ResetRunPersonalityCounters()
         {
@@ -192,13 +194,17 @@ namespace BizarreBrigade.Gameplay
             Vector2 offset = Random.insideUnitCircle.normalized * spawnRadius;
             Vector3 pos = ArenaBounds.ClampPlayable(_player.transform.position + (Vector3)offset);
 
+            int finalHp = (HardcoreMode && !immediate) ? Mathf.RoundToInt(hp * 1.35f) : hp;
+            float finalSpeed = (HardcoreMode && !immediate) ? speed * 1.15f : speed;
+            float finalDmg = (HardcoreMode && !immediate) ? contactDmg * 1.25f : contactDmg;
+
             var pending = new PendingSpawn
             {
                 Position = pos,
                 Timer = 0.55f,
-                HP = hp,
-                Speed = speed,
-                ContactDamage = contactDmg,
+                HP = finalHp,
+                Speed = finalSpeed,
+                ContactDamage = finalDmg,
                 IsBoss = isBoss,
                 CarriesDiamond = carriesDiamond,
                 BossName = bossName,
@@ -294,6 +300,15 @@ namespace BizarreBrigade.Gameplay
                 if (enemy.IsFriendlyKind)
                 {
                     TickFriendlyAlly(enemy, playerPos, dt);
+                    continue;
+                }
+
+                if (enemy.Daze.IsStunned)
+                {
+                    enemy.Daze.Tick(dt);
+                    enemy.HideTelegraph();
+                    float dizzy = Mathf.Sin(Time.time * 22f + enemy.NoiseSeed) * 0.05f;
+                    enemy.transform.localScale = new Vector3(enemy.BaseScale.x * (1f + dizzy), enemy.BaseScale.y * (1f - dizzy), 1f);
                     continue;
                 }
 
@@ -396,6 +411,7 @@ namespace BizarreBrigade.Gameplay
 
             if (enemy.ActionTimer > 0f)
             {
+                enemy.WarningKind = TelegraphWarningKind.None;
                 enemy.ActionTimer -= dt;
                 MoveAndFace(enemy, enemy.LockedActionDir, enemy.ProjectileSpeed, dt);
                 enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 1.22f, enemy.BaseScale.y * 0.84f, 1f);
@@ -410,12 +426,14 @@ namespace BizarreBrigade.Gameplay
             if (enemy.TelegraphTimer > 0f)
             {
                 enemy.TelegraphTimer -= dt;
+                enemy.WarningKind = enemy.TelegraphTimer <= 0.45f ? TelegraphWarningKind.YellowParry : TelegraphWarningKind.None;
                 Vector3 pos = enemy.transform.position;
-                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.78f, 0.22f, 0.9f));
+                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.84f, 0.20f, 0.95f));
                 // Crouch & coil before dashing
                 enemy.transform.localScale = new Vector3(enemy.BaseScale.x * 0.85f, enemy.BaseScale.y * 1.15f, 1f);
                 if (enemy.TelegraphTimer <= 0f)
                 {
+                    enemy.WarningKind = TelegraphWarningKind.None;
                     enemy.HideTelegraph();
                     enemy.ActionTimer = 0.42f;
                 }
@@ -476,6 +494,7 @@ namespace BizarreBrigade.Gameplay
             if (enemy.TelegraphTimer > 0f)
             {
                 enemy.TelegraphTimer -= dt;
+                enemy.WarningKind = TelegraphWarningKind.RedDodge;
                 float totalFuse = enemy.AttackCooldown > 0.1f ? enemy.AttackCooldown : 0.85f;
                 float progress = 1f - Mathf.Clamp01(enemy.TelegraphTimer / totalFuse);
                 float swell = 1f + progress * 0.42f + Mathf.Sin(Time.time * 26f) * 0.06f;
@@ -483,9 +502,10 @@ namespace BizarreBrigade.Gameplay
 
                 float blastRadius = enemy.ProjectileSpeed > 0.5f ? enemy.ProjectileSpeed : 2.6f;
                 float pulse = Mathf.PingPong(Time.time * 8f, 1f);
-                enemy.ShowTelegraphCircle(enemy.transform.position, blastRadius, Color.Lerp(new Color(1f, 0.28f, 0.12f, 0.9f), Color.white, pulse * 0.5f));
+                enemy.ShowTelegraphCircle(enemy.transform.position, blastRadius, Color.Lerp(new Color(1f, 0.24f, 0.28f, 0.95f), Color.white, pulse * 0.45f));
                 if (enemy.TelegraphTimer <= 0f)
                 {
+                    enemy.WarningKind = TelegraphWarningKind.None;
                     enemy.HideTelegraph();
                     Vector3 center = enemy.transform.position;
                     if ((_player.transform.position - center).sqrMagnitude <= blastRadius * blastRadius)
@@ -514,6 +534,28 @@ namespace BizarreBrigade.Gameplay
 
         private void TickShieldElite(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
         {
+            if (enemy.RecoverTimer > 0f)
+            {
+                enemy.RecoverTimer -= dt;
+                return;
+            }
+
+            if (enemy.TelegraphTimer > 0f)
+            {
+                enemy.TelegraphTimer -= dt;
+                enemy.WarningKind = TelegraphWarningKind.YellowParry;
+                enemy.ShowTelegraphCircle(enemy.transform.position, enemy.Radius + 0.9f, new Color(1f, 0.84f, 0.22f, 0.92f));
+                if (enemy.TelegraphTimer <= 0f)
+                {
+                    enemy.WarningKind = TelegraphWarningKind.None;
+                    enemy.HideTelegraph();
+                    float offsetDeg = (enemy.AttackStep % 2 == 0) ? 0f : 45f;
+                    enemy.AttackStep++;
+                    FireRadialBullets(enemy.transform.position, 4, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, offsetDeg);
+                }
+                return;
+            }
+
             if (dist > 0.001f)
             {
                 enemy.AnimPhase += dt * 4.0f;
@@ -525,9 +567,7 @@ namespace BizarreBrigade.Gameplay
             if (enemy.ShootTimer <= 0f)
             {
                 enemy.ShootTimer = enemy.AttackCooldown;
-                float offsetDeg = (enemy.AttackStep % 2 == 0) ? 0f : 45f;
-                enemy.AttackStep++;
-                FireRadialBullets(enemy.transform.position, 4, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, offsetDeg);
+                enemy.TelegraphTimer = 0.50f;
             }
         }
 
@@ -535,6 +575,50 @@ namespace BizarreBrigade.Gameplay
         {
             bool enraged = enemy.CurrentHP <= enemy.MaxHP * 0.5f;
             float speedMul = enraged ? 1.28f : 1.0f;
+
+            if (enemy.RecoverTimer > 0f)
+            {
+                enemy.RecoverTimer -= dt;
+                return;
+            }
+
+            if (enemy.ActionTimer > 0f)
+            {
+                enemy.WarningKind = TelegraphWarningKind.None;
+                enemy.ActionTimer -= dt;
+                MoveAndFace(enemy, enemy.LockedActionDir, enemy.ProjectileSpeed * 1.45f, dt);
+                if (enemy.ActionTimer <= 0f) enemy.RecoverTimer = 0.45f;
+                return;
+            }
+
+            if (enemy.TelegraphTimer > 0f)
+            {
+                enemy.TelegraphTimer -= dt;
+                if (enemy.WarningKind == TelegraphWarningKind.YellowParry)
+                {
+                    Vector3 pos = enemy.transform.position;
+                    enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 6.8f), new Color(1f, 0.86f, 0.20f, 0.95f), 0.24f);
+                    if (enemy.TelegraphTimer <= 0f)
+                    {
+                        enemy.WarningKind = TelegraphWarningKind.None;
+                        enemy.HideTelegraph();
+                        enemy.ActionTimer = 0.42f;
+                    }
+                }
+                else
+                {
+                    enemy.ShowTelegraphCircle(enemy.transform.position, 3.6f, new Color(1f, 0.22f, 0.28f, 0.95f), 0.16f);
+                    if (enemy.TelegraphTimer <= 0f)
+                    {
+                        enemy.WarningKind = TelegraphWarningKind.None;
+                        enemy.HideTelegraph();
+                        FireFanBullets(enemy.transform.position, enemy.LockedActionDir, enraged ? 7 : 5, 68f, enemy.ProjectileSpeed * 1.2f, enemy.ContactDamage * 0.95f);
+                        FireRadialBullets(enemy.transform.position, enraged ? 12 : 8, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, enemy.AttackStep * 15f);
+                    }
+                }
+                return;
+            }
+
             if (dist > 0.001f)
             {
                 Vector3 strafe = new Vector3(-dirToPlayer.y, dirToPlayer.x, 0f) * Mathf.Sin(Time.time * 0.9f + enemy.NoiseSeed);
@@ -546,16 +630,25 @@ namespace BizarreBrigade.Gameplay
             if (enemy.ShootTimer <= 0f)
             {
                 enemy.ShootTimer = enraged ? enemy.AttackCooldown * 0.72f : enemy.AttackCooldown;
-                if (enemy.AttackStep % 2 == 0)
+                int phase = enemy.AttackStep % 3;
+                enemy.AttackStep++;
+                if (phase == 0)
                 {
                     int ringCount = enraged ? 12 : 9;
                     FireRadialBullets(enemy.transform.position, ringCount, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f, enemy.AttackStep * 18f);
                 }
+                else if (phase == 1)
+                {
+                    enemy.LockedActionDir = dirToPlayer;
+                    enemy.WarningKind = TelegraphWarningKind.YellowParry;
+                    enemy.TelegraphTimer = 0.65f;
+                }
                 else
                 {
-                    FireFanBullets(enemy.transform.position, dirToPlayer, enraged ? 5 : 3, 52f, enemy.ProjectileSpeed * 1.15f, enemy.ContactDamage * 0.9f);
+                    enemy.LockedActionDir = dirToPlayer;
+                    enemy.WarningKind = TelegraphWarningKind.RedDodge;
+                    enemy.TelegraphTimer = 0.60f;
                 }
-                enemy.AttackStep++;
             }
         }
 
@@ -686,6 +779,66 @@ namespace BizarreBrigade.Gameplay
                 }
             }
             return best;
+        }
+
+        public bool ApplyDaze(EnemyAgent enemy, float amount)
+        {
+            if (enemy == null || enemy.IsDead || enemy.IsFriendlyKind) return false;
+            bool stunnedNow = enemy.ApplyDaze(amount);
+            if (stunnedNow)
+            {
+                OnEnemyStunned?.Invoke(enemy);
+            }
+            return stunnedNow;
+        }
+
+        public bool InterruptEnemyFromParry(EnemyAgent enemy, float dazeAmount)
+        {
+            if (enemy == null || enemy.IsDead || enemy.IsFriendlyKind) return false;
+            bool stunnedNow = enemy.InterruptFromParry(dazeAmount);
+            if (stunnedNow)
+            {
+                OnEnemyStunned?.Invoke(enemy);
+            }
+            return stunnedNow;
+        }
+
+        public EnemyAgent FindNearestYellowParryTarget(Vector3 origin, float maxRange = 3.8f)
+        {
+            float bestDistSq = float.MaxValue;
+            EnemyAgent best = null;
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent e = _activeEnemies[i];
+                if (e.IsDead || e.IsFriendlyKind || e.WarningKind != TelegraphWarningKind.YellowParry) continue;
+                float effR = maxRange + e.Radius;
+                float dSq = (e.transform.position - origin).sqrMagnitude;
+                if (dSq <= effR * effR && dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = e;
+                }
+            }
+            return best;
+        }
+
+        public bool HasIncomingRedThreatNear(Vector3 origin, float radius = 2.6f)
+        {
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent e = _activeEnemies[i];
+                if (e.IsDead || e.IsFriendlyKind || e.WarningKind != TelegraphWarningKind.RedDodge) continue;
+                float r = e.Radius + radius;
+                if ((e.transform.position - origin).sqrMagnitude <= r * r) return true;
+            }
+
+            float bulletSq = radius * radius;
+            for (int i = 0; i < _enemyBullets.Count; i++)
+            {
+                var b = _enemyBullets[i];
+                if (b.View != null && (b.View.transform.position - origin).sqrMagnitude <= bulletSq) return true;
+            }
+            return false;
         }
 
         private void TickFriendlyAlly(EnemyAgent ally, Vector3 playerPos, float dt)
@@ -828,9 +981,11 @@ namespace BizarreBrigade.Gameplay
                     enemy.IsBoss ? 18 : 7);
 
                 int coinDrop = enemy.IsBoss ? 15 : (enemy.Archetype == EnemyArchetype.ShieldElite ? 6 : 1);
+                if (HardcoreMode) coinDrop = Mathf.Max(1, Mathf.RoundToInt(coinDrop * 1.5f));
                 _dropManager.SpawnCoin(pos, coinDrop);
 
                 int diamondDrop = enemy.BountyDiamonds > 0 ? enemy.BountyDiamonds : (enemy.CarriesDiamond ? 1 : 0);
+                if (HardcoreMode && (enemy.IsBoss || enemy.Archetype == EnemyArchetype.ShieldElite)) diamondDrop++;
                 if (diamondDrop > 0)
                 {
                     _dropManager.SpawnDiamond(pos + new Vector3(0.25f, 0.25f, 0f), diamondDrop);

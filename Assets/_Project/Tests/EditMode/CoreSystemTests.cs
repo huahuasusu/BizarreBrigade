@@ -349,5 +349,69 @@ namespace BizarreBrigade.Tests.EditMode
                 Assert.That(dpsParity, Is.InRange(0.95f, 1.02f));
             }
         }
+
+        [Test]
+        public void TC18_ActionCombatClock_BulletTimeScalesEnemiesOnly()
+        {
+            var clock = new ActionCombatClock();
+            Assert.IsTrue(clock.TryTriggerBulletTime(duration: 1.0f, enemyScale: 0.35f, cooldown: 4.0f));
+            Assert.IsFalse(clock.TryTriggerBulletTime(duration: 1.0f, enemyScale: 0.35f, cooldown: 4.0f));
+
+            float sumPlayerDt = 0f;
+            float sumEnemyDt = 0f;
+            for (int i = 0; i < 10; i++)
+            {
+                clock.Step(0.1f, out float pDt, out float eDt);
+                sumPlayerDt += pDt;
+                sumEnemyDt += eDt;
+            }
+
+            Assert.AreEqual(1.0f, sumPlayerDt, 0.001f);
+            Assert.AreEqual(0.35f, sumEnemyDt, 0.001f);
+            Assert.IsFalse(clock.IsBulletTimeActive);
+            Assert.AreEqual(1.0f, clock.EnemyTimeScale, 0.001f);
+        }
+
+        [Test]
+        public void TC19_DazeState_Triggers150PercentVulnerability_AndRecovers()
+        {
+            var daze = new DazeState();
+            daze.Reset(maxDaze: 100f);
+
+            Assert.IsFalse(daze.AddDaze(40f));
+            Assert.IsFalse(daze.IsStunned);
+            Assert.AreEqual(1.0f, daze.GetDamageMultiplier(), 0.001f);
+
+            Assert.IsTrue(daze.AddDaze(65f));
+            Assert.IsTrue(daze.IsStunned);
+            Assert.AreEqual(1.50f, daze.GetDamageMultiplier(), 0.001f);
+
+            var vulnRes = DamageCalculator.Resolve(new DamageRequest(
+                rawDamage: 100f,
+                canCrit: false,
+                targetDazeMultiplier: daze.GetDamageMultiplier()));
+            Assert.AreEqual(150, vulnRes.FinalDamage);
+
+            Assert.IsFalse(daze.Tick(2.5f));
+            Assert.IsTrue(daze.IsStunned);
+            Assert.IsTrue(daze.Tick(2.6f));
+            Assert.IsFalse(daze.IsStunned);
+            Assert.AreEqual(0f, daze.CurrentDaze, 0.001f);
+            Assert.AreEqual(1.0f, daze.GetDamageMultiplier(), 0.001f);
+        }
+
+        [Test]
+        public void TC22_LoneWolfCalculator_AllowsHybridExpandedSlots()
+        {
+            var hybrid = LoneWolfCalculator.Evaluate(maxCompanions: 10, activeCompanions: 4);
+            Assert.AreEqual(6, hybrid.EmptySlots);
+            Assert.IsFalse(hybrid.IsPureSolo);
+            Assert.Greater(hybrid.DamagePctBonus, 0.40f);
+
+            var solo = LoneWolfCalculator.Evaluate(maxCompanions: 6, activeCompanions: 0);
+            Assert.AreEqual(6, solo.EmptySlots);
+            Assert.IsTrue(solo.IsPureSolo);
+            Assert.Greater(solo.DamagePctBonus, hybrid.DamagePctBonus);
+        }
     }
 }

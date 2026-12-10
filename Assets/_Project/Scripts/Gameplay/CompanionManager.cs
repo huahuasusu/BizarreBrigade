@@ -167,9 +167,17 @@ namespace BizarreBrigade.Gameplay
 
         public void Initialize(PlayerController player, EnemyManager enemyManager, ProjectileManager projectileManager, DropManager dropManager = null)
         {
-            if (_player != null) _player.OnBumpSwing -= HandlePlayerBumpSwing;
+            if (_player != null)
+            {
+                _player.OnBumpSwing -= HandlePlayerBumpSwing;
+                _player.OnParrySuccess -= HandlePlayerParrySuccess;
+            }
             _player = player;
-            if (_player != null) _player.OnBumpSwing += HandlePlayerBumpSwing;
+            if (_player != null)
+            {
+                _player.OnBumpSwing += HandlePlayerBumpSwing;
+                _player.OnParrySuccess += HandlePlayerParrySuccess;
+            }
             _enemyManager = enemyManager;
             _projectileManager = projectileManager;
             _dropManager = dropManager;
@@ -178,7 +186,11 @@ namespace BizarreBrigade.Gameplay
 
         private void OnDestroy()
         {
-            if (_player != null) _player.OnBumpSwing -= HandlePlayerBumpSwing;
+            if (_player != null)
+            {
+                _player.OnBumpSwing -= HandlePlayerBumpSwing;
+                _player.OnParrySuccess -= HandlePlayerParrySuccess;
+            }
             for (int i = 0; i < _companions.Count; i++)
             {
                 var mods = _companions[i].BoundModules;
@@ -313,6 +325,7 @@ namespace BizarreBrigade.Gameplay
                         _player.Stats.AddModifier(mod);
                     }
                 }
+                _player.ApplyLoneWolfModifiers(_player.Stats.GetInt(StatType.MaxCompanions), _companions.Count);
             }
         }
 
@@ -538,6 +551,7 @@ namespace BizarreBrigade.Gameplay
                 if (!res.WasIgnored)
                 {
                     enemy.TakeDamage(res.FinalDamage, origin);
+                    if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 28f);
                     Vector3 knockDir = toEnemy.sqrMagnitude > 0.01f ? toEnemy.normalized : (hasInputDir ? (Vector3)pushDir : Vector3.right);
                     enemy.transform.position += knockDir * 0.70f;
                     FloatingTextManager.Instance?.SpawnText(
@@ -649,6 +663,7 @@ namespace BizarreBrigade.Gameplay
                     if (!res.WasIgnored)
                     {
                         enemy.TakeDamage(res.FinalDamage, pos);
+                        if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 32f);
                         enemy.transform.position += comp.Velocity.normalized * 1.15f;
                         VfxManager.Instance?.SpawnBurst(enemy.transform.position, new Color(1f, 0.85f, 0.3f), 4);
                         FloatingTextManager.Instance?.SpawnText(
@@ -683,6 +698,7 @@ namespace BizarreBrigade.Gameplay
                 if (!res.WasIgnored)
                 {
                     enemy.TakeDamage(res.FinalDamage, center);
+                    if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 22f);
                     if (appliesSlow) enemy.ApplySlow(2.0f);
                     if (toEnemy.sqrMagnitude > 0.01f) enemy.transform.position += toEnemy.normalized * knockback;
                     FloatingTextManager.Instance?.SpawnText(
@@ -1027,6 +1043,7 @@ namespace BizarreBrigade.Gameplay
                 if (!res.WasIgnored)
                 {
                     target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
+                    if (target.Daze.HasDazeBar) _enemyManager.ApplyDaze(target, 14f);
                     if (comp.Config.Id == "comp_penguin") target.ApplySlow(2.0f);
                     float knock = comp.Config.Id == "comp_bull" ? 1.5f : 0.45f;
                     Vector3 pushDir = (target.transform.position - comp.ViewObject.transform.position).normalized;
@@ -1074,6 +1091,142 @@ namespace BizarreBrigade.Gameplay
             {
                 _player.Stats.AddModifier(new StatModifier(StatType.CritDamage, ModifierType.Percent, SynergyCalculator.GetCurseCritDmgBonus(curse.Count), this));
             }
+            _player.ApplyLoneWolfModifiers(_player.Stats.GetInt(StatType.MaxCompanions), _companions.Count);
+        }
+
+        private void HandlePlayerParrySuccess(EnemyAgent parriedTarget)
+        {
+            if (_companions.Count == 0 || parriedTarget == null || parriedTarget.IsDead) return;
+
+            int launched = 0;
+            Vector3 targetPos = parriedTarget.transform.position;
+            for (int i = 0; i < _companions.Count && launched < 2; i++)
+            {
+                var comp = _companions[i];
+                if (comp.ViewObject == null) continue;
+                Vector3 toTarget = targetPos - comp.ViewObject.transform.position;
+                Vector3 dir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : Vector3.right;
+                // Hyper-speed 1.25x assist launch bypassing normal bump cooldown
+                comp.Velocity = dir * (23.5f * 1.25f);
+                comp.BumpActiveTimer = 0.72f;
+                comp.LaunchEffectTimer = 0f;
+                comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                comp.BumpHitEnemies.Clear();
+                comp.ViewObject.transform.localScale = new Vector3(1.42f, 1.42f, 1f) * comp.BaseScaleFactor;
+                VfxManager.Instance?.SpawnBurst(comp.ViewObject.transform.position, new Color(1f, 0.86f, 0.24f), 8);
+                if (launched == 0)
+                {
+                    FloatingTextManager.Instance?.SpawnText(comp.ViewObject.transform.position + Vector3.up * 0.6f, "支援突袭!", new Color(1f, 0.88f, 0.25f), isBig: false);
+                }
+                launched++;
+            }
+        }
+
+        public void ExecuteChainSkill(CompanionInstance comp, EnemyAgent target)
+        {
+            if (comp == null || comp.ViewObject == null || target == null || target.IsDead) return;
+
+            Vector3 targetPos = target.transform.position;
+            float statDmg = (_player != null ? (_player.Stats.Get(StatType.BrigadeMeleeDmg) + _player.Stats.Get(StatType.BrigadeRangedDmg)) * 0.5f : 0f);
+            float raw = (comp.Config.BaseDamage * 3.8f + statDmg + 18f) * (1f + (_player != null ? _player.Stats.Get(StatType.DamagePct) : 0f));
+            float critRate = _player != null ? Mathf.Max(0.45f, _player.Stats.Get(StatType.CritRate)) : 0.45f;
+            float critDmg = _player != null ? _player.Stats.Get(StatType.CritDamage) : 2f;
+
+            Vector3 dir = (targetPos - comp.ViewObject.transform.position).sqrMagnitude > 0.02f
+                ? (targetPos - comp.ViewObject.transform.position).normalized
+                : Vector3.right;
+            string callout = "连携爆发!";
+
+            switch (comp.Config.Id)
+            {
+                case "comp_primitive":
+                    callout = "狂风居合!";
+                    comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(targetPos - dir * 0.9f);
+                    for (int s = 0; s < 5; s++) SpawnSlashVfx(targetPos, s * 72f);
+                    PerformWhirlwindSlash(targetPos, raw * 0.35f, false, 0.25f);
+                    break;
+                case "comp_bull":
+                    callout = "泰山重撞!";
+                    comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(targetPos - dir * 1.4f);
+                    comp.Velocity = dir * 28f;
+                    comp.BumpActiveTimer = 0.55f;
+                    comp.BumpHitEnemies.Clear();
+                    comp.ViewObject.transform.localScale = Vector3.one * (1.8f * comp.BaseScaleFactor);
+                    VfxManager.Instance?.SpawnBurst(targetPos, new Color(1f, 0.52f, 0.24f), 14);
+                    break;
+                case "comp_penguin":
+                    callout = "绝对零度突刺!";
+                    comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(targetPos - dir * 1.0f);
+                    PerformWhirlwindSlash(targetPos, raw * 0.38f, appliesSlow: true, 0.2f);
+                    VfxManager.Instance?.SpawnBurst(targetPos, new Color(0.55f, 0.92f, 1f), 12);
+                    break;
+                case "comp_fox":
+                    callout = "九尾灵能矩阵!";
+                    if (_projectileManager != null)
+                    {
+                        for (int k = 0; k < 9; k++)
+                        {
+                            float a = k * 40f * Mathf.Deg2Rad;
+                            Vector2 pDir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                            _projectileManager.SpawnProjectile(targetPos - (Vector3)(pDir * 0.4f), pDir, raw * 0.35f, critRate, critDmg, pierce: 2, speed: 12f);
+                        }
+                    }
+                    break;
+                case "bm_assassin":
+                    callout = "影袭乱舞!";
+                    comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(targetPos + dir * 0.9f);
+                    for (int s = 0; s < 6; s++) SpawnSlashVfx(targetPos, 30f + s * 60f);
+                    VfxManager.Instance?.SpawnBurst(targetPos, new Color(0.72f, 0.34f, 0.98f), 14);
+                    break;
+                case "bm_abyss_eye":
+                    callout = "终焉凝视!";
+                    if (_projectileManager != null)
+                    {
+                        for (int k = -2; k <= 2; k++)
+                        {
+                            Vector2 laserDir = Quaternion.Euler(0f, 0f, k * 8f) * (Vector2)dir;
+                            _projectileManager.SpawnProjectile(comp.ViewObject.transform.position, laserDir, raw * 0.40f, critRate, critDmg, pierce: 5, speed: 16f);
+                        }
+                    }
+                    break;
+                case "comp_tv":
+                    callout = "超频高压脉冲!";
+                    PerformWhirlwindSlash(targetPos, raw * 0.40f, false, 0.3f);
+                    VfxManager.Instance?.SpawnBurst(targetPos, new Color(1f, 0.92f, 0.25f), 14);
+                    break;
+                case "comp_shaman":
+                    callout = "焚天图腾阵!";
+                    if (_projectileManager != null)
+                    {
+                        for (int k = 0; k < 6; k++)
+                        {
+                            float a = k * 60f * Mathf.Deg2Rad;
+                            _projectileManager.SpawnProjectile(targetPos, new Vector2(Mathf.Cos(a), Mathf.Sin(a)), raw * 0.36f, critRate, critDmg, pierce: 2, speed: 10.5f);
+                        }
+                    }
+                    break;
+                case "comp_cat":
+                    callout = "天降横财!";
+                    VfxManager.Instance?.SpawnBurst(targetPos, new Color(1f, 0.85f, 0.22f), 16);
+                    if (_dropManager != null)
+                    {
+                        _dropManager.SpawnCoin(targetPos, 3);
+                        if (UnityEngine.Random.value < 0.20f) _dropManager.SpawnDiamond(targetPos + Vector3.up * 0.3f, 1);
+                    }
+                    break;
+                default:
+                    PerformWhirlwindSlash(targetPos, raw * 0.42f, false, 0.35f);
+                    VfxManager.Instance?.SpawnBurst(targetPos, comp.Config.ThemeColor, 12);
+                    break;
+            }
+
+            var res = DamageCalculator.Resolve(new DamageRequest(raw, critRate, critDmg));
+            if (!res.WasIgnored)
+            {
+                target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
+                FloatingTextManager.Instance?.SpawnText(targetPos + Vector3.up * 0.95f, $"{callout} {res.FinalDamage}!", comp.Config.ThemeColor, isBig: true);
+            }
+            AudioManager.Instance?.Play(SfxKind.Crit, 0.55f);
         }
     }
 }

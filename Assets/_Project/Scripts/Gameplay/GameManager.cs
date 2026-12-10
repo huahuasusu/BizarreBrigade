@@ -29,6 +29,16 @@ namespace BizarreBrigade.Gameplay
         public bool IsRunStarted { get; private set; }
         public bool ForceNextBlackMarket { get; set; }
         public PlayerSaveData SaveData { get; private set; }
+        public DifficultyMode SelectedDifficulty { get; set; } = DifficultyMode.Normal;
+        public ActionCombatClock CombatClock { get; } = new ActionCombatClock();
+
+        public bool IsChainQteActive { get; private set; }
+        public EnemyAgent ChainQteTarget { get; private set; }
+        public CompanionInstance ChainOptionLeft { get; private set; }
+        public CompanionInstance ChainOptionRight { get; private set; }
+        public string ChainLeftTitle { get; private set; }
+        public string ChainRightTitle { get; private set; }
+        public float ChainQteRemaining => CombatClock.ChainSlowRemaining;
 
         private float _spawnTimer;
         private float _chestTimer = 10f;
@@ -71,10 +81,15 @@ namespace BizarreBrigade.Gameplay
             {
                 enemyManager.Initialize(player, dropManager, projectileManager);
                 enemyManager.OnEnemyDefeated += HandleEnemyDefeated;
+                enemyManager.OnEnemyStunned += HandleEnemyStunned;
             }
             if (projectileManager != null) projectileManager.Initialize(enemyManager);
             if (dropManager != null) dropManager.Initialize(player, Shop);
-            if (player != null) player.Initialize(enemyManager, projectileManager, dropManager);
+            if (player != null)
+            {
+                player.Initialize(enemyManager, projectileManager, dropManager);
+                player.CombatClock = CombatClock;
+            }
 
             if (companionManager == null) companionManager = GetComponent<CompanionManager>() ?? gameObject.AddComponent<CompanionManager>();
             companionManager.Initialize(player, enemyManager, projectileManager, dropManager);
@@ -84,6 +99,16 @@ namespace BizarreBrigade.Gameplay
 
             if (hud == null) hud = GetComponent<BizarreBrigadeHUD>() ?? gameObject.AddComponent<BizarreBrigadeHUD>();
             hud.Initialize(this, player, companionManager, enemyManager, shopArena, dropManager);
+            if (player != null) player.IsPointerBlockedByUI = () => hud != null && hud.IsPointerOverBlockingUI;
+        }
+
+        private void OnDestroy()
+        {
+            if (enemyManager != null)
+            {
+                enemyManager.OnEnemyDefeated -= HandleEnemyDefeated;
+                enemyManager.OnEnemyStunned -= HandleEnemyStunned;
+            }
         }
 
         private void Start()
@@ -113,7 +138,13 @@ namespace BizarreBrigade.Gameplay
             if (IsRunStarted) return;
             IsRunStarted = true;
             _runRecorded = false;
-            enemyManager?.ResetRunPersonalityCounters();
+            CombatClock.Reset();
+            ClearChainQte();
+            if (enemyManager != null)
+            {
+                enemyManager.ResetRunPersonalityCounters();
+                enemyManager.HardcoreMode = SelectedDifficulty == DifficultyMode.Hardcore;
+            }
 
             if (player != null) player.ApplyCharacter(characterId);
 
@@ -130,6 +161,8 @@ namespace BizarreBrigade.Gameplay
             {
                 companionManager?.SpawnStarterCompanion("comp_primitive");
             }
+
+            player?.ApplyLoneWolfModifiers(player.Stats.GetInt(StatType.MaxCompanions), companionManager != null ? companionManager.Companions.Count : 0);
 
             for (int i = 0; i < 4; i++)
             {
@@ -157,6 +190,8 @@ namespace BizarreBrigade.Gameplay
 
             if (StateMachine.CurrentPhase == GamePhase.Shop)
             {
+                CombatClock.Reset();
+                ClearChainQte();
                 shopArena?.Tick(dt);
                 companionManager?.TickShopIdle(dt);
                 projectileManager?.Tick(dt);
@@ -165,11 +200,31 @@ namespace BizarreBrigade.Gameplay
 
             if (StateMachine.CurrentPhase != GamePhase.Combat) return;
 
-            player?.Tick(dt);
-            companionManager?.Tick(dt);
-            enemyManager?.Tick(dt);
-            projectileManager?.Tick(dt);
-            dropManager?.Tick(dt);
+            if (IsChainQteActive)
+            {
+                if (ChainQteTarget == null || ChainQteTarget.IsDead || !CombatClock.IsChainSlowActive)
+                {
+                    ClearChainQte();
+                }
+                else
+                {
+                    bool pickLeft = Input.GetKeyDown(KeyCode.Q) || (Input.GetMouseButtonDown(0) && !(hud != null && hud.IsPointerOverChainButtons));
+                    bool pickRight = Input.GetKeyDown(KeyCode.R) || (Input.GetMouseButtonDown(1) && !(hud != null && hud.IsPointerOverChainButtons));
+                    if (pickLeft) TriggerChainQteChoice(0);
+                    else if (pickRight) TriggerChainQteChoice(1);
+                }
+            }
+
+            CombatClock.Step(dt, out float playerDt, out float enemyDt);
+
+            if (!IsChainQteActive)
+            {
+                player?.Tick(playerDt);
+            }
+            companionManager?.Tick(playerDt);
+            enemyManager?.Tick(enemyDt);
+            projectileManager?.Tick(playerDt);
+            dropManager?.Tick(playerDt);
 
             int wave = StateMachine.CurrentWave;
             WaveConfigDto waveCfg = _configs?.GetWave(wave);
@@ -243,7 +298,17 @@ namespace BizarreBrigade.Gameplay
                 }
             }
 
-            GamePhase nextPhase = StateMachine.TickCombat(dt, player != null && player.IsDead);
+            bool bossAliveForOvertime = SelectedDifficulty == DifficultyMode.Hardcore
+                && enemyManager != null
+                && enemyManager.ActiveBoss != null
+                && !enemyManager.ActiveBoss.IsDead
+                && !enemyManager.ActiveBoss.IsFriendlyKind;
+
+            float waveDt = (bossAliveForOvertime && StateMachine.WaveTimeRemaining - playerDt <= 0.1f)
+                ? 0f
+                : playerDt;
+
+            GamePhase nextPhase = StateMachine.TickCombat(waveDt, player != null && player.IsDead);
             if (nextPhase == GamePhase.Shop)
             {
                 StartWaveEndVacuum();
@@ -254,6 +319,62 @@ namespace BizarreBrigade.Gameplay
                 SaveManager.RecordRun(Score, StateMachine.CurrentWave);
                 SaveData = SaveManager.Load();
             }
+        }
+
+        private void HandleEnemyStunned(EnemyAgent stunned)
+        {
+            if (stunned == null || stunned.IsDead || stunned.Daze.ChainQteConsumed) return;
+            if (!stunned.IsBoss && stunned.Archetype != EnemyArchetype.ShieldElite) return;
+            if (IsChainQteActive) return;
+
+            stunned.Daze.ChainQteConsumed = true;
+            ChainQteTarget = stunned;
+            IsChainQteActive = true;
+            CombatClock.StartChainSlow(2.5f, 0.20f);
+
+            var comps = companionManager != null ? companionManager.Companions : null;
+            if (comps != null && comps.Count > 0)
+            {
+                ChainOptionLeft = comps[0];
+                ChainOptionRight = comps.Count > 1 ? comps[1] : comps[0];
+                ChainLeftTitle = ChainOptionLeft.Config.DisplayName;
+                ChainRightTitle = comps.Count > 1 ? ChainOptionRight.Config.DisplayName : $"{ChainOptionRight.Config.DisplayName} (连携强化)";
+            }
+            else
+            {
+                ChainOptionLeft = null;
+                ChainOptionRight = null;
+                ChainLeftTitle = "孤狼 · 破军斩";
+                ChainRightTitle = "孤狼 · 裂空炮";
+            }
+        }
+
+        public void TriggerChainQteChoice(int side)
+        {
+            if (!IsChainQteActive) return;
+            EnemyAgent target = ChainQteTarget;
+            CompanionInstance chosenComp = side == 0 ? ChainOptionLeft : ChainOptionRight;
+            ClearChainQte();
+
+            if (target == null || target.IsDead) return;
+            CombatClock.TriggerHitstop(0.06f);
+            if (chosenComp != null)
+            {
+                companionManager?.ExecuteChainSkill(chosenComp, target);
+            }
+            else
+            {
+                player?.ExecuteSoloChainSkill(side, target);
+            }
+        }
+
+        private void ClearChainQte()
+        {
+            IsChainQteActive = false;
+            ChainQteTarget = null;
+            ChainOptionLeft = null;
+            ChainOptionRight = null;
+            CombatClock.EndChainSlow();
         }
 
         private void SpawnChestOutsideCamera()

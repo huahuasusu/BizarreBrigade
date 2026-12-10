@@ -28,6 +28,9 @@ namespace BizarreBrigade.Gameplay
         public PersonalityProfile Profile { get; private set; }
         public bool IsFriendlyKind => Personality == UnitPersonality.KindHearted;
         public float FriendlyAttackTimer { get; set; }
+        public DazeState Daze { get; } = new DazeState();
+        public TelegraphWarningKind WarningKind { get; set; }
+        public float FlashTelegraphTimer { get; set; }
         public Vector3 FacingDirection { get; set; } = Vector3.right;
         public float BehaviorTimer { get; set; }
         public float TelegraphTimer { get; set; }
@@ -109,6 +112,12 @@ namespace BizarreBrigade.Gameplay
             Radius = isBoss ? 1.05f : radius;
             ShootTimer = isBoss ? 2.0f : AttackCooldown * 0.6f;
             FriendlyAttackTimer = 0.2f;
+            WarningKind = TelegraphWarningKind.None;
+            FlashTelegraphTimer = 0f;
+            float maxDaze = isBoss
+                ? Mathf.Max(120f, 100f + maxHp * 0.08f)
+                : (Archetype == EnemyArchetype.ShieldElite ? Mathf.Max(70f, 55f + maxHp * 0.12f) : 0f);
+            Daze.Reset(maxDaze);
             BehaviorTimer = Random.Range(0.45f, 1.35f);
             TelegraphTimer = 0f;
             ActionTimer = 0f;
@@ -212,6 +221,33 @@ namespace BizarreBrigade.Gameplay
             _telegraphLine.material = new Material(Shader.Find("Sprites/Default"));
         }
 
+        public bool ApplyDaze(float amount)
+        {
+            if (IsDead || IsFriendlyKind || !Daze.HasDazeBar) return false;
+            bool stunnedNow = Daze.AddDaze(amount);
+            if (stunnedNow)
+            {
+                WarningKind = TelegraphWarningKind.None;
+                TelegraphTimer = 0f;
+                ActionTimer = 0f;
+                HideTelegraph();
+                VfxManager.Instance?.SpawnBurst(transform.position, new Color(1f, 0.72f, 0.18f), IsBoss ? 14 : 8);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "失衡!", new Color(1f, 0.76f, 0.20f), isBig: true);
+            }
+            return stunnedNow;
+        }
+
+        public bool InterruptFromParry(float dazeAmount)
+        {
+            if (IsDead || IsFriendlyKind) return false;
+            TelegraphTimer = 0f;
+            ActionTimer = 0f;
+            WarningKind = TelegraphWarningKind.None;
+            RecoverTimer = Mathf.Max(RecoverTimer, 1.35f);
+            HideTelegraph();
+            return ApplyDaze(dazeAmount);
+        }
+
         public void TickVisual(float dt)
         {
             if (_flashTimer > 0f)
@@ -238,6 +274,24 @@ namespace BizarreBrigade.Gameplay
                     float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
                     _sr.color = Color.Lerp(new Color(1f, 0.84f, 0.94f, 1f), new Color(1f, 0.96f, 0.74f, 1f), t);
                 }
+                else if (Daze.IsStunned)
+                {
+                    _glowPhase += dt * 12f;
+                    float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
+                    _sr.color = Color.Lerp(Profile.TintColor, new Color(1f, 0.80f, 0.28f, 1f), 0.35f + 0.35f * t);
+                }
+                else if (WarningKind == TelegraphWarningKind.YellowParry)
+                {
+                    _glowPhase += dt * 22f;
+                    float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
+                    _sr.color = Color.Lerp(Profile.TintColor, new Color(1f, 0.90f, 0.22f, 1f), 0.45f + 0.45f * t);
+                }
+                else if (WarningKind == TelegraphWarningKind.RedDodge)
+                {
+                    _glowPhase += dt * 24f;
+                    float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
+                    _sr.color = Color.Lerp(Profile.TintColor, new Color(1f, 0.24f, 0.30f, 1f), 0.45f + 0.45f * t);
+                }
                 else if (CarriesDiamond)
                 {
                     _glowPhase += dt * 9f;
@@ -254,13 +308,15 @@ namespace BizarreBrigade.Gameplay
         public bool TakeDamage(int damage, Vector3? hitSourcePos = null)
         {
             if (IsDead || IsFriendlyKind) return false;
-            int finalDamage = damage;
-            if (FrontDamageReduction > 0f && hitSourcePos.HasValue)
+            int finalDamage = Daze.IsStunned
+                ? Mathf.Max(1, Mathf.RoundToInt(damage * Daze.GetDamageMultiplier()))
+                : damage;
+            if (!Daze.IsStunned && FrontDamageReduction > 0f && hitSourcePos.HasValue)
             {
                 Vector3 toSource = hitSourcePos.Value - transform.position;
                 if (toSource.sqrMagnitude > 0.01f && Vector3.Dot(toSource.normalized, FacingDirection) > 0.15f)
                 {
-                    finalDamage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - FrontDamageReduction)));
+                    finalDamage = Mathf.Max(1, Mathf.RoundToInt(finalDamage * (1f - FrontDamageReduction)));
                     VfxManager.Instance?.SpawnBurst(transform.position + FacingDirection * (Radius * 0.6f), new Color(0.75f, 0.90f, 1f), 2);
                 }
             }

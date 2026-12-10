@@ -503,5 +503,70 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator P2_ParryDodgeDazeAndChainQTE_ExecuteCleanly()
+        {
+            var root = new GameObject("TestP2CombatRoot");
+            root.AddComponent<SpriteRenderer>();
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+            var clock = new ActionCombatClock();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            player.CombatClock = clock;
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            // 1. Lone-Wolf empty-slot bonuses work seamlessly even alongside a companion (no hard lock)
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            Assert.AreEqual(1, compMgr.Companions.Count);
+            Assert.Greater(player.CurrentLoneWolfBonus.DamagePctBonus, 0f);
+
+            // 2. Spawn Boss nearby & test Extreme Evasion vs RedDodge threat
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 600, speed: 2f, contactDmg: 10f, immediate: true, isBoss: true, bossName: "测试梦魇", forcePersonality: UnitPersonality.Steady));
+            var boss = enemyMgr.ActiveBoss;
+            Assert.NotNull(boss);
+            Assert.IsTrue(boss.Daze.HasDazeBar);
+            boss.transform.position = player.transform.position + Vector3.right * 1.8f;
+            boss.WarningKind = TelegraphWarningKind.RedDodge;
+
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
+            Assert.IsTrue(clock.IsBulletTimeActive);
+            Assert.AreEqual(0.35f, clock.EnemyTimeScale, 0.001f);
+            Assert.IsTrue(player.HasCounterShotReady);
+
+            // 3. Parry YellowParry Boss triggers Hitstop + Daze + Companion Assist Launch
+            boss.WarningKind = TelegraphWarningKind.YellowParry;
+            boss.TelegraphTimer = 0.5f;
+            Assert.IsTrue(player.TryTriggerParry());
+            Assert.IsTrue(clock.IsHitstopActive);
+            Assert.Greater(boss.Daze.CurrentDaze, 0f);
+            Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
+
+            // 4. Stun Boss & execute Chain Attack under 150% vulnerability
+            bool stunnedFired = false;
+            enemyMgr.OnEnemyStunned += _ => stunnedFired = true;
+            enemyMgr.ApplyDaze(boss, 500f);
+            Assert.IsTrue(stunnedFired);
+            Assert.IsTrue(boss.Daze.IsStunned);
+
+            int hpBeforeChain = boss.CurrentHP;
+            compMgr.ExecuteChainSkill(compMgr.Companions[0], boss);
+            Assert.Less(boss.CurrentHP, hpBeforeChain);
+
+            yield return null;
+            enemyMgr.ClearAll(dropLoot: false);
+            projMgr.ClearAll();
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
