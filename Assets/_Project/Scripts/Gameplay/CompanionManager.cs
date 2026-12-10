@@ -338,6 +338,32 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
+        public void SpawnRandomTrainingCompanion()
+        {
+            var candidates = new List<ShopCatalogEntry>();
+            for (int i = 0; i < _catalogList.Count; i++)
+            {
+                if (_catalogList[i].IsCompanion) candidates.Add(_catalogList[i]);
+            }
+            if (candidates.Count == 0) return;
+            SpawnCompanion(candidates[UnityEngine.Random.Range(0, candidates.Count)]);
+        }
+
+        public void ClearAllCompanions()
+        {
+            for (int i = _companions.Count - 1; i >= 0; i--)
+            {
+                var comp = _companions[i];
+                for (int m = 0; m < comp.BoundModules.Count; m++)
+                {
+                    comp.BoundModules[m].Module.OnCleanup(comp.BoundModules[m].Context);
+                }
+                if (comp.ViewObject != null) Destroy(comp.ViewObject);
+            }
+            _companions.Clear();
+            RecalculateSynergies();
+        }
+
         public void SpawnCompanion(ShopCatalogEntry entry, UnitPersonality? forcedPersonality = null)
         {
             var go = new GameObject($"Companion_{entry.DisplayName}");

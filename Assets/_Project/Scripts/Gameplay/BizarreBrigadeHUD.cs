@@ -25,6 +25,8 @@ namespace BizarreBrigade.Gameplay
         private bool _detailOpen;
         private int _detailTab; // 0: 属性, 1: 旅伴, 2: 遗物
         private Vector2 _detailScroll;
+        private Vector2 _trainingScroll;
+        private bool _trainingPanelOpen = true;
         private string _selectedCharId = "AGong";
         private float _screenFlashTimer;
         private float _screenFlashDuration = 0.12f;
@@ -77,6 +79,11 @@ namespace BizarreBrigade.Gameplay
                 _detailOpen = !_detailOpen;
                 Time.timeScale = _detailOpen ? 0f : 1f;
             }
+
+            if (_gm != null && _gm.IsTrainingMode && Input.GetKeyDown(KeyCode.T))
+            {
+                _trainingPanelOpen = !_trainingPanelOpen;
+            }
         }
 
         private void OnGUI()
@@ -107,6 +114,10 @@ namespace BizarreBrigade.Gameplay
                 DrawActionControlPills(t, vw, vh);
                 DrawBossBar(t, vw, vh);
                 DrawOffscreenChestIndicators(t, vw, vh, scale);
+                if (_gm.IsTrainingMode)
+                {
+                    DrawTrainingControlPanel(t, vw, vh);
+                }
                 DrawChainQteOverlay(t, vw, vh);
             }
             else if (phase == GamePhase.Shop)
@@ -224,9 +235,9 @@ namespace BizarreBrigade.Gameplay
             float cx = vw * 0.5f;
             ProceduralUITheme.DrawOutlinedText(
                 new Rect(cx - 100, 12, 200, 28),
-                $"第 {sm.CurrentWave} 波",
+                _gm.IsTrainingMode ? "木桩训练场" : $"第 {sm.CurrentWave} 波",
                 t.TitleStyle,
-                Color.white,
+                _gm.IsTrainingMode ? ProceduralUITheme.CyanText : Color.white,
                 Color.black,
                 1.8f);
 
@@ -235,6 +246,16 @@ namespace BizarreBrigade.Gameplay
                 string sub = _gm.Shop.IsBlackMarket ? "蚀梦黑市" : "商店整备";
                 Color subCol = _gm.Shop.IsBlackMarket ? new Color(0.88f, 0.58f, 1f) : ProceduralUITheme.GreenText;
                 ProceduralUITheme.DrawOutlinedText(new Rect(cx - 100, 40, 200, 34), sub, t.TitleStyle, subCol, Color.black, 1.8f);
+            }
+            else if (_gm.IsTrainingMode)
+            {
+                ProceduralUITheme.DrawOutlinedText(
+                    new Rect(cx - 160, 40, 320, 26),
+                    $"总伤:{_gm.TrainingTotalDamage}  最近:{_gm.TrainingLastHitDamage}  最高:{_gm.TrainingMaxHitDamage}  |  弹反:{_gm.TrainingParryCount} 闪避:{_gm.TrainingDodgeCount}",
+                    t.BadgeTextStyle,
+                    ProceduralUITheme.AmberText,
+                    Color.black,
+                    1.2f);
             }
             else
             {
@@ -252,8 +273,13 @@ namespace BizarreBrigade.Gameplay
 
             // Bottom-Right Quick Controls & blocking-UI pointer tracking
             Vector2 guiMouse = Event.current != null ? Event.current.mousePosition : new Vector2(-9999f, -9999f);
-            bool overControls = guiMouse.x >= vw - 252f && guiMouse.y >= vh - 56f;
-            IsPointerOverBlockingUI = _detailOpen || _gm.IsChainQteActive || overControls;
+            bool overRightControls = guiMouse.x >= vw - 252f && guiMouse.y >= vh - 56f;
+            bool overLeftQaPill = guiMouse.x <= 242f && guiMouse.y >= vh - 56f;
+            bool overTrainingPanel = _gm.IsTrainingMode && _gm.StateMachine.CurrentPhase == GamePhase.Combat
+                && (_trainingPanelOpen
+                    ? new Rect(14f, 112f, 250f, Mathf.Min(496f, vh - 172f)).Contains(guiMouse)
+                    : new Rect(14f, 112f, 196f, 34f).Contains(guiMouse));
+            IsPointerOverBlockingUI = _detailOpen || _gm.IsChainQteActive || overRightControls || overLeftQaPill || overTrainingPanel;
 
             string muteLabel = AudioManager.Instance != null && AudioManager.Instance.IsMuted ? "[M] 音效: 关" : "[M] 音效: 开";
             if (GUI.Button(new Rect(vw - 242, vh - 46, 110, 32), muteLabel, t.ButtonStyle))
@@ -276,7 +302,7 @@ namespace BizarreBrigade.Gameplay
 
             float bw = Mathf.Min(580f, vw - 120f);
             float bx = (vw - bw) * 0.5f;
-            float by = vh - 102f;
+            float by = vh - 118f;
 
             float panelH = (!boss.IsFriendlyKind && boss.Daze.HasDazeBar) ? 70f : 64f;
             t.DrawPanel(new Rect(bx - 12f, by - 10f, bw + 24f, panelH), t.PanelStyle);
@@ -377,7 +403,7 @@ namespace BizarreBrigade.Gameplay
         private void DrawActionControlPills(ProceduralUITheme t, float vw, float vh)
         {
             if (_player == null) return;
-            float baseX = 18f;
+            float baseX = 248f;
             float baseY = vh - 46f;
 
             string dodgeTxt = _player.DodgeCooldownRemaining > 0.05f
@@ -400,6 +426,124 @@ namespace BizarreBrigade.Gameplay
                 t.DrawPanel(new Rect(baseX + 286f, baseY, 146f, 32f), t.SlotPurpleStyle);
                 ProceduralUITheme.DrawShadowText(new Rect(baseX + 286f, baseY, 146f, 32f), lwTxt, t.BadgeTextStyle, new Color(0.92f, 0.84f, 1f), Color.black);
             }
+        }
+
+        private void DrawTrainingControlPanel(ProceduralUITheme t, float vw, float vh)
+        {
+            const float px = 14f;
+            const float py = 112f;
+            if (!_trainingPanelOpen)
+            {
+                if (GUI.Button(new Rect(px, py, 196f, 34f), "[T] 展开木桩测试台", t.TabActiveStyle))
+                {
+                    _trainingPanelOpen = true;
+                }
+                return;
+            }
+
+            const float pw = 250f;
+            float ph = Mathf.Min(496f, vh - 172f);
+            Rect box = new Rect(px, py, pw, ph);
+            t.DrawPanel(box, t.ModalStyle);
+
+            if (GUI.Button(new Rect(px + 8f, py + 8f, pw - 16f, 28f), "训练场操控台 ([T] 折叠)", t.TabActiveStyle))
+            {
+                _trainingPanelOpen = false;
+            }
+
+            Rect viewOuter = new Rect(px + 8f, py + 42f, pw - 16f, ph - 50f);
+            Rect viewContent = new Rect(0f, 0f, pw - 34f, 456f);
+            _trainingScroll = GUI.BeginScrollView(viewOuter, _trainingScroll, viewContent);
+            float y = 0f;
+            float colW = (viewContent.width - 6f) * 0.5f;
+
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "单放 1 个测试目标（自动清场）", t.BadgeTextStyle, ProceduralUITheme.CyanText, Color.black);
+            y += 22f;
+
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 28f), "测试木桩 (回血静止·含失衡条)", t.PrimaryButtonStyle))
+                _gm.SpawnTrainingEnemy("dummy", isDummy: true, clearExisting: true);
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "史莱姆", t.ButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_slime");
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "冲锋怪 (黄光)", t.ButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_charger");
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "射手", t.ButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_shooter");
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "自爆虫 (红光)", t.ButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_bomber");
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "盾卫精英", t.ButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_shield_elite");
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "Boss 暗影梦魇", t.AccentButtonStyle))
+                _gm.SpawnTrainingEnemy("enemy_boss");
+            y += 38f;
+
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "目标性格指定（下次投放生效）", t.BadgeTextStyle, ProceduralUITheme.AmberText, Color.black);
+            y += 22f;
+
+            string pLabel = _gm.TrainingPersonalityOverride.HasValue
+                ? $"指定性格: {UnitPersonalitySystem.GetProfile(_gm.TrainingPersonalityOverride.Value).DisplayName}"
+                : "指定性格: 随机分布";
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 18f), pLabel, t.MutedSmallStyle, Color.white, Color.black);
+            y += 20f;
+
+            float triW = (viewContent.width - 8f) / 3f;
+            if (GUI.Button(new Rect(0f, y, triW, 26f), "随机", !_gm.TrainingPersonalityOverride.HasValue ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = null;
+            if (GUI.Button(new Rect(triW + 4f, y, triW, 26f), "善良", _gm.TrainingPersonalityOverride == UnitPersonality.KindHearted ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = UnitPersonality.KindHearted;
+            if (GUI.Button(new Rect((triW + 4f) * 2f, y, triW, 26f), "摸鱼", _gm.TrainingPersonalityOverride == UnitPersonality.Slacker ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = UnitPersonality.Slacker;
+            y += 30f;
+
+            if (GUI.Button(new Rect(0f, y, triW, 26f), "急躁", _gm.TrainingPersonalityOverride == UnitPersonality.Reckless ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = UnitPersonality.Reckless;
+            if (GUI.Button(new Rect(triW + 4f, y, triW, 26f), "社恐", _gm.TrainingPersonalityOverride == UnitPersonality.Timid ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = UnitPersonality.Timid;
+            if (GUI.Button(new Rect((triW + 4f) * 2f, y, triW, 26f), "稳重", _gm.TrainingPersonalityOverride == UnitPersonality.Steady ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.TrainingPersonalityOverride = UnitPersonality.Steady;
+            y += 34f;
+
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), $"强度波次: Wave {_gm.TrainingWaveLevel}", t.BadgeTextStyle, Color.white, Color.black);
+            y += 22f;
+            if (GUI.Button(new Rect(0f, y, colW, 26f), "强度 +1", t.ButtonStyle))
+                _gm.TrainingWaveLevel = Mathf.Clamp(_gm.TrainingWaveLevel + 1, 1, 15);
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 26f), "强度 -1", t.ButtonStyle))
+                _gm.TrainingWaveLevel = Mathf.Clamp(_gm.TrainingWaveLevel - 1, 1, 15);
+            y += 32f;
+
+            bool frozen = _enemies != null && _enemies.FreezeAllEnemyAI;
+            if (GUI.Button(new Rect(0f, y, colW, 28f), frozen ? "AI: 已冻结" : "AI: 正常行动", frozen ? t.TabActiveStyle : t.ButtonStyle))
+                if (_enemies != null) _enemies.FreezeAllEnemyAI = !frozen;
+
+            bool god = _player != null && _player.GodMode;
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), god ? "无敌: 开" : "无敌: 关", god ? t.TabActiveStyle : t.ButtonStyle))
+                if (_player != null) _player.GodMode = !god;
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "清空旅伴(孤狼)", t.ButtonStyle))
+                _companions?.ClearAllCompanions();
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "+1 随机旅伴", t.ButtonStyle))
+                _companions?.SpawnRandomTrainingCompanion();
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "清空场怪", t.ButtonStyle))
+                _gm.ClearTrainingEnemies();
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "清零统计", t.ButtonStyle))
+                _gm.ResetTrainingMetrics();
+            y += 34f;
+
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 30f), "退出训练场 (返回选角)", t.AccentButtonStyle))
+            {
+                Time.timeScale = 1f;
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            }
+
+            GUI.EndScrollView();
         }
 
         private void DrawChainQteOverlay(ProceduralUITheme t, float vw, float vh)
@@ -1015,16 +1159,21 @@ namespace BizarreBrigade.Gameplay
             t.DrawPanel(new Rect(wellRect.x + pillW + 12f, growthY, pillW, growthRowH), t.RecessedStyle);
             ProceduralUITheme.DrawShadowText(new Rect(wellRect.x + pillW + 26f, growthY + 8f, pillW - 28f, 22f), rightTrait, t.LabelStyle, Color.white, Color.black);
 
-            // Difficulty Mode Toggle + Action Button
+            // Difficulty Mode Toggle + Training Room + Start Button
             float btnY = growthY + growthRowH + 12f;
-            float diffW = 248f;
+            float diffW = 198f;
+            float trainW = 136f;
             bool isHardcore = _gm.SelectedDifficulty == DifficultyMode.Hardcore;
-            string diffTxt = isHardcore ? "模式: 硬核 (Boss必杀·高爆率)" : "模式: 普通 (倒计时过关)";
-            if (GUI.Button(new Rect(x + 36f, btnY, diffW, footerBtnH), diffTxt, isHardcore ? t.AccentButtonStyle : t.ButtonStyle))
+            string diffTxt = isHardcore ? "硬核模式 (Boss必杀)" : "普通模式 (倒计时)";
+            if (GUI.Button(new Rect(x + 32f, btnY, diffW, footerBtnH), diffTxt, isHardcore ? t.AccentButtonStyle : t.ButtonStyle))
             {
                 _gm.SelectedDifficulty = isHardcore ? DifficultyMode.Normal : DifficultyMode.Hardcore;
             }
-            if (GUI.Button(new Rect(x + 48f + diffW, btnY, w - 84f - diffW, footerBtnH), "按 [J] / [Enter] 键开始", t.PrimaryButtonStyle))
+            if (GUI.Button(new Rect(x + 32f + diffW + 8f, btnY, trainW, footerBtnH), "木桩训练场", t.TabActiveStyle))
+            {
+                _gm.StartTrainingRun(_selectedCharId);
+            }
+            if (GUI.Button(new Rect(x + 32f + diffW + trainW + 16f, btnY, w - 64f - diffW - trainW - 16f, footerBtnH), "开始冒险 [J / Enter]", t.PrimaryButtonStyle))
             {
                 _gm.StartRun(_selectedCharId);
             }

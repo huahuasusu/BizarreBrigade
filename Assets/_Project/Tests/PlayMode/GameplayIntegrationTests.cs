@@ -568,5 +568,56 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator TrainingMode_SpawnsSingleTarget_AndAllowsSoloSwitch_WithoutWaveInterference()
+        {
+            var root = new GameObject("TestTrainingModeRoot");
+            root.AddComponent<SpriteRenderer>();
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            // Spawn training dummy cleanly
+            var dummy = enemyMgr.SpawnTrainingTarget(null, wave: 4, isDummy: true, explicitPos: player.transform.position + Vector3.right * 4f);
+            Assert.NotNull(dummy);
+            Assert.IsTrue(dummy.IsTrainingDummy);
+            Assert.IsTrue(dummy.Daze.HasDazeBar);
+            Assert.AreEqual(1, enemyMgr.ActiveCount);
+
+            // Dummy recovers HP below threshold and does not die
+            Assert.IsFalse(dummy.TakeDamage(900000));
+            Assert.AreEqual(dummy.MaxHP, dummy.CurrentHP);
+
+            // Replace cleanly with a single Boss from config
+            enemyMgr.ClearAll(dropLoot: false);
+            var bossCfg = ConfigDatabase.GetOrLoadDefault().GetEnemy("enemy_boss");
+            var boss = enemyMgr.SpawnTrainingTarget(bossCfg, wave: 4, isDummy: false, forcePersonality: UnitPersonality.Steady, explicitPos: player.transform.position + Vector3.right * 4.5f);
+            Assert.NotNull(boss);
+            Assert.IsTrue(boss.IsBoss);
+            Assert.AreEqual(1, enemyMgr.ActiveCount);
+
+            // Companion manager clears cleanly for Lone-Wolf toggle in training
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            Assert.AreEqual(1, compMgr.Companions.Count);
+            compMgr.ClearAllCompanions();
+            Assert.AreEqual(0, compMgr.Companions.Count);
+            Assert.IsTrue(player.CurrentLoneWolfBonus.IsPureSolo);
+
+            yield return null;
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

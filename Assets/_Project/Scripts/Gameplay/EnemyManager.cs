@@ -36,6 +36,7 @@ namespace BizarreBrigade.Gameplay
             public float AttackCooldown;
             public float ProjectileSpeed;
             public UnitPersonality Personality;
+            public bool IsTrainingDummy;
             public GameObject Marker;
         }
 
@@ -68,6 +69,7 @@ namespace BizarreBrigade.Gameplay
         public int ActiveCount => _activeEnemies.Count;
         public EnemyAgent ActiveBoss { get; private set; }
         public bool HardcoreMode { get; set; }
+        public bool FreezeAllEnemyAI { get; set; }
         public event Action<bool> OnEnemyKilled; // param: isBoss
         public event Action<EnemyAgent> OnEnemyDefeated;
         public event Action<EnemyAgent> OnEnemyStunned;
@@ -170,17 +172,80 @@ namespace BizarreBrigade.Gameplay
                 forcePersonality: forcePersonality);
         }
 
+        public EnemyAgent SpawnTrainingTarget(EnemyConfigDto cfg, int wave = 4, bool isDummy = false, UnitPersonality? forcePersonality = null, Vector3? explicitPos = null)
+        {
+            if (isDummy)
+            {
+                bool ok = TrySpawnInternal(
+                    hp: 999999,
+                    speed: 0f,
+                    contactDmg: 0f,
+                    immediate: true,
+                    isBoss: false,
+                    bossName: "测试木桩",
+                    forceDiamond: false,
+                    archetype: EnemyArchetype.ShieldElite,
+                    spriteKind: PixelSpriteKind.EnemyShieldElite,
+                    radius: 0.65f,
+                    scale: 1.25f,
+                    rewardScore: 0,
+                    bountyDiamonds: 0,
+                    frontDamageReduction: 0f,
+                    attackCooldown: 99f,
+                    projectileSpeed: 0f,
+                    forcePersonality: UnitPersonality.Steady,
+                    explicitPos: explicitPos,
+                    isTrainingDummy: true);
+                return ok && _activeEnemies.Count > 0 ? _activeEnemies[_activeEnemies.Count - 1] : null;
+            }
+
+            if (cfg == null)
+            {
+                bool ok = TrySpawnAroundPlayer(hp: 150, speed: 2.5f, contactDmg: 8f, immediate: true, forceDiamond: false, forcePersonality: forcePersonality);
+                if (ok && explicitPos.HasValue && _activeEnemies.Count > 0)
+                    _activeEnemies[_activeEnemies.Count - 1].transform.position = ArenaBounds.ClampPlayable(explicitPos.Value);
+                return ok && _activeEnemies.Count > 0 ? _activeEnemies[_activeEnemies.Count - 1] : null;
+            }
+
+            EnemyArchetype archetype = Enum.TryParse<EnemyArchetype>(cfg.archetype, out var a) ? a : EnemyArchetype.Slime;
+            PixelSpriteKind spriteKind = Enum.TryParse<PixelSpriteKind>(cfg.spriteKind, out var s) ? s : PixelSpriteKind.EnemySlime;
+            bool isBoss = archetype == EnemyArchetype.Boss;
+            bool spawned = TrySpawnInternal(
+                hp: cfg.EvaluateHP(wave),
+                speed: cfg.EvaluateSpeed(wave),
+                contactDmg: cfg.EvaluateContactDamage(wave),
+                immediate: true,
+                isBoss: isBoss,
+                bossName: cfg.displayName,
+                forceDiamond: false,
+                archetype: archetype,
+                spriteKind: spriteKind,
+                radius: cfg.radius > 0f ? cfg.radius : 0.45f,
+                scale: cfg.scale > 0f ? cfg.scale : 1f,
+                rewardScore: cfg.rewardScore > 0 ? cfg.rewardScore : 100,
+                bountyDiamonds: cfg.bountyDiamonds,
+                frontDamageReduction: cfg.frontDamageReduction,
+                attackCooldown: cfg.attackCooldown,
+                projectileSpeed: cfg.projectileSpeed,
+                forcePersonality: forcePersonality,
+                explicitPos: explicitPos,
+                isTrainingDummy: false);
+            return spawned && _activeEnemies.Count > 0 ? _activeEnemies[_activeEnemies.Count - 1] : null;
+        }
+
         private bool TrySpawnInternal(
             int hp, float speed, float contactDmg, bool immediate, bool isBoss, string bossName, bool? forceDiamond,
             EnemyArchetype archetype, PixelSpriteKind spriteKind, float radius, float scale,
             int rewardScore, int bountyDiamonds, float frontDamageReduction, float attackCooldown, float projectileSpeed,
-            UnitPersonality? forcePersonality = null)
+            UnitPersonality? forcePersonality = null,
+            Vector3? explicitPos = null,
+            bool isTrainingDummy = false)
         {
             if (_activeEnemies.Count + _pendingSpawns.Count >= MaxActiveEnemies || _player == null || enemyPrefab == null)
                 return false;
 
-            bool carriesDiamond = !isBoss && (forceDiamond ?? (bountyDiamonds > 0 || Random.value < 0.08f));
-            bool allowKind = forcePersonality.HasValue || (!immediate && !carriesDiamond);
+            bool carriesDiamond = !isBoss && !isTrainingDummy && (forceDiamond ?? (bountyDiamonds > 0 || Random.value < 0.08f));
+            bool allowKind = !isTrainingDummy && (forcePersonality.HasValue || (!immediate && !carriesDiamond));
             UnitPersonality personality = forcePersonality ?? UnitPersonalitySystem.RollEnemyPersonality(
                 isBoss: isBoss,
                 allowKindHearted: allowKind,
@@ -192,11 +257,13 @@ namespace BizarreBrigade.Gameplay
             }
 
             Vector2 offset = Random.insideUnitCircle.normalized * spawnRadius;
-            Vector3 pos = ArenaBounds.ClampPlayable(_player.transform.position + (Vector3)offset);
+            Vector3 pos = explicitPos.HasValue
+                ? ArenaBounds.ClampPlayable(explicitPos.Value)
+                : ArenaBounds.ClampPlayable(_player.transform.position + (Vector3)offset);
 
-            int finalHp = (HardcoreMode && !immediate) ? Mathf.RoundToInt(hp * 1.35f) : hp;
-            float finalSpeed = (HardcoreMode && !immediate) ? speed * 1.15f : speed;
-            float finalDmg = (HardcoreMode && !immediate) ? contactDmg * 1.25f : contactDmg;
+            int finalHp = (HardcoreMode && !immediate && !isTrainingDummy) ? Mathf.RoundToInt(hp * 1.35f) : hp;
+            float finalSpeed = (HardcoreMode && !immediate && !isTrainingDummy) ? speed * 1.15f : speed;
+            float finalDmg = (HardcoreMode && !immediate && !isTrainingDummy) ? contactDmg * 1.25f : contactDmg;
 
             var pending = new PendingSpawn
             {
@@ -218,6 +285,7 @@ namespace BizarreBrigade.Gameplay
                 AttackCooldown = attackCooldown,
                 ProjectileSpeed = projectileSpeed,
                 Personality = personality,
+                IsTrainingDummy = isTrainingDummy,
                 Marker = null
             };
 
@@ -245,7 +313,7 @@ namespace BizarreBrigade.Gameplay
             enemy.ResetState(
                 p.HP, p.Speed, p.ContactDamage, p.IsBoss, p.BossName, p.CarriesDiamond,
                 p.Archetype, p.SpriteKind, p.Radius, p.Scale, p.RewardScore, p.BountyDiamonds,
-                p.FrontDamageReduction, p.AttackCooldown, p.ProjectileSpeed, p.Personality);
+                p.FrontDamageReduction, p.AttackCooldown, p.ProjectileSpeed, p.Personality, p.IsTrainingDummy);
             _activeEnemies.Add(enemy);
             if (p.IsBoss) ActiveBoss = enemy;
 
@@ -297,9 +365,22 @@ namespace BizarreBrigade.Gameplay
                 }
 
                 enemy.TickVisual(dt);
+                if (enemy.IsTrainingDummy)
+                {
+                    if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
+                    continue;
+                }
+
                 if (enemy.IsFriendlyKind)
                 {
                     TickFriendlyAlly(enemy, playerPos, dt);
+                    continue;
+                }
+
+                if (FreezeAllEnemyAI)
+                {
+                    if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
+                    enemy.HideTelegraph();
                     continue;
                 }
 

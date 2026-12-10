@@ -40,6 +40,15 @@ namespace BizarreBrigade.Gameplay
         public string ChainRightTitle { get; private set; }
         public float ChainQteRemaining => CombatClock.ChainSlowRemaining;
 
+        public bool IsTrainingMode { get; private set; }
+        public int TrainingWaveLevel { get; set; } = 4;
+        public UnitPersonality? TrainingPersonalityOverride { get; set; }
+        public int TrainingTotalDamage { get; private set; }
+        public int TrainingLastHitDamage { get; private set; }
+        public int TrainingMaxHitDamage { get; private set; }
+        public int TrainingParryCount { get; private set; }
+        public int TrainingDodgeCount { get; private set; }
+
         private float _spawnTimer;
         private float _chestTimer = 10f;
         private int _chestsSpawnedThisWave;
@@ -103,11 +112,15 @@ namespace BizarreBrigade.Gameplay
             {
                 player.IsPointerBlockedByUI = () => hud != null && hud.IsPointerOverBlockingUI;
                 player.OnScreenFlashRequested += HandlePlayerScreenFlash;
+                player.OnParrySuccess += HandlePlayerParryMetric;
+                player.OnExtremeEvasionTriggered += HandlePlayerDodgeMetric;
             }
+            EnemyAgent.OnAnyEnemyTookDamage += HandleAnyEnemyTookDamage;
         }
 
         private void OnDestroy()
         {
+            EnemyAgent.OnAnyEnemyTookDamage -= HandleAnyEnemyTookDamage;
             if (enemyManager != null)
             {
                 enemyManager.OnEnemyDefeated -= HandleEnemyDefeated;
@@ -116,12 +129,32 @@ namespace BizarreBrigade.Gameplay
             if (player != null)
             {
                 player.OnScreenFlashRequested -= HandlePlayerScreenFlash;
+                player.OnParrySuccess -= HandlePlayerParryMetric;
+                player.OnExtremeEvasionTriggered -= HandlePlayerDodgeMetric;
             }
         }
 
         private void HandlePlayerScreenFlash(Color col, float duration)
         {
             hud?.TriggerScreenFlash(col, duration);
+        }
+
+        private void HandleAnyEnemyTookDamage(EnemyAgent enemy, int dmg)
+        {
+            if (!IsTrainingMode) return;
+            TrainingTotalDamage += dmg;
+            TrainingLastHitDamage = dmg;
+            if (dmg > TrainingMaxHitDamage) TrainingMaxHitDamage = dmg;
+        }
+
+        private void HandlePlayerParryMetric(EnemyAgent _)
+        {
+            if (IsTrainingMode) TrainingParryCount++;
+        }
+
+        private void HandlePlayerDodgeMetric(Vector3 _)
+        {
+            if (IsTrainingMode) TrainingDodgeCount++;
         }
 
         private void Start()
@@ -146,10 +179,87 @@ namespace BizarreBrigade.Gameplay
             StartRun(character.ToString());
         }
 
+        public void StartTrainingRun(string characterId)
+        {
+            if (IsRunStarted) return;
+            IsRunStarted = true;
+            IsTrainingMode = true;
+            _runRecorded = false;
+            ResetTrainingMetrics();
+            CombatClock.Reset();
+            ClearChainQte();
+            if (enemyManager != null)
+            {
+                enemyManager.ResetRunPersonalityCounters();
+                enemyManager.HardcoreMode = false;
+                enemyManager.FreezeAllEnemyAI = false;
+            }
+
+            if (player != null)
+            {
+                player.ApplyCharacter(characterId);
+                player.GodMode = true;
+            }
+
+            string starterId = player?.CharacterConfig?.starterCompanionId;
+            if (!string.IsNullOrEmpty(starterId)) companionManager?.SpawnStarterCompanion(starterId);
+            else if (string.Equals(characterId, "AGong", System.StringComparison.OrdinalIgnoreCase)) companionManager?.SpawnStarterCompanion("comp_fox");
+            else if (string.Equals(characterId, "CardKing", System.StringComparison.OrdinalIgnoreCase)) companionManager?.SpawnStarterCompanion("comp_primitive");
+
+            player?.ApplyLoneWolfModifiers(player.Stats.GetInt(StatType.MaxCompanions), companionManager != null ? companionManager.Companions.Count : 0);
+            SpawnTrainingEnemy("dummy", isDummy: true, clearExisting: true);
+        }
+
+        public void ResetTrainingMetrics()
+        {
+            TrainingTotalDamage = 0;
+            TrainingLastHitDamage = 0;
+            TrainingMaxHitDamage = 0;
+            TrainingParryCount = 0;
+            TrainingDodgeCount = 0;
+        }
+
+        public void ClearTrainingEnemies()
+        {
+            enemyManager?.ClearAll(dropLoot: false);
+            projectileManager?.ClearAll();
+            ClearChainQte();
+            CombatClock.Reset();
+        }
+
+        public EnemyAgent SpawnTrainingEnemy(string enemyId, bool isDummy = false, bool clearExisting = true)
+        {
+            if (enemyManager == null || player == null) return null;
+            if (clearExisting)
+            {
+                ClearTrainingEnemies();
+            }
+
+            _configs ??= ConfigDatabase.GetOrLoadDefault();
+            EnemyConfigDto cfg = isDummy ? null : _configs?.GetEnemy(enemyId);
+            Vector3 spawnPos = player.transform.position + Vector3.right * 4.5f;
+            EnemyAgent spawned = enemyManager.SpawnTrainingTarget(
+                cfg,
+                wave: Mathf.Max(1, TrainingWaveLevel),
+                isDummy: isDummy,
+                forcePersonality: isDummy ? UnitPersonality.Steady : TrainingPersonalityOverride,
+                explicitPos: spawnPos);
+
+            if (spawned != null)
+            {
+                string label = isDummy
+                    ? "测试木桩已就位"
+                    : $"单怪投放: {(cfg != null ? cfg.displayName : "目标")} [{spawned.Profile.DisplayName}]";
+                FloatingTextManager.Instance?.SpawnText(spawned.transform.position + Vector3.up * 1.0f, label, new Color(0.45f, 0.96f, 1f), isBig: true);
+            }
+            return spawned;
+        }
+
         public void StartRun(string characterId)
         {
             if (IsRunStarted) return;
             IsRunStarted = true;
+            IsTrainingMode = false;
             _runRecorded = false;
             CombatClock.Reset();
             ClearChainQte();
@@ -238,6 +348,12 @@ namespace BizarreBrigade.Gameplay
             enemyManager?.Tick(enemyDt);
             projectileManager?.Tick(playerDt);
             dropManager?.Tick(playerDt);
+
+            if (IsTrainingMode)
+            {
+                StateMachine.TickCombat(0f, false);
+                return;
+            }
 
             int wave = StateMachine.CurrentWave;
             WaveConfigDto waveCfg = _configs?.GetWave(wave);

@@ -1,5 +1,7 @@
+using System;
 using BizarreBrigade.Core;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace BizarreBrigade.Gameplay
 {
@@ -27,7 +29,9 @@ namespace BizarreBrigade.Gameplay
         public UnitPersonality Personality { get; private set; } = UnitPersonality.Steady;
         public PersonalityProfile Profile { get; private set; }
         public bool IsFriendlyKind => Personality == UnitPersonality.KindHearted;
+        public bool IsTrainingDummy { get; private set; }
         public float FriendlyAttackTimer { get; set; }
+        public static event Action<EnemyAgent, int> OnAnyEnemyTookDamage;
         public DazeState Daze { get; } = new DazeState();
         public TelegraphWarningKind WarningKind { get; set; }
         public float FlashTelegraphTimer { get; set; }
@@ -89,9 +93,11 @@ namespace BizarreBrigade.Gameplay
             float frontDamageReduction = 0f,
             float attackCooldown = 2.0f,
             float projectileSpeed = 6.0f,
-            UnitPersonality personality = UnitPersonality.Steady)
+            UnitPersonality personality = UnitPersonality.Steady,
+            bool isTrainingDummy = false)
         {
             Personality = personality;
+            IsTrainingDummy = isTrainingDummy;
             Profile = UnitPersonalitySystem.GetProfile(personality);
             float microScale = isBoss ? 1f : Random.Range(0.94f, 1.07f);
             float microSpeed = isBoss ? 1f : Random.Range(0.93f, 1.08f);
@@ -114,9 +120,11 @@ namespace BizarreBrigade.Gameplay
             FriendlyAttackTimer = 0.2f;
             WarningKind = TelegraphWarningKind.None;
             FlashTelegraphTimer = 0f;
-            float maxDaze = isBoss
-                ? Mathf.Max(120f, 100f + maxHp * 0.08f)
-                : (Archetype == EnemyArchetype.ShieldElite ? Mathf.Max(70f, 55f + maxHp * 0.12f) : 0f);
+            float maxDaze = isTrainingDummy
+                ? 120f
+                : (isBoss
+                    ? Mathf.Max(120f, 100f + maxHp * 0.08f)
+                    : (Archetype == EnemyArchetype.ShieldElite ? Mathf.Max(70f, 55f + maxHp * 0.12f) : 0f));
             Daze.Reset(maxDaze);
             BehaviorTimer = Random.Range(0.45f, 1.35f);
             TelegraphTimer = 0f;
@@ -322,9 +330,16 @@ namespace BizarreBrigade.Gameplay
             }
 
             CurrentHP -= finalDamage;
+            OnAnyEnemyTookDamage?.Invoke(this, finalDamage);
             _flashTimer = 0.08f;
             SetFlash(1f);
             transform.localScale = new Vector3(_baseScale.x * 1.15f, _baseScale.y * 0.85f, 1f);
+
+            if (IsTrainingDummy)
+            {
+                if (CurrentHP <= MaxHP * 0.2f) CurrentHP = MaxHP;
+                return false;
+            }
 
             if (CurrentHP <= 0)
             {
