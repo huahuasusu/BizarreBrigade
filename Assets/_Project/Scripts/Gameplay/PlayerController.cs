@@ -66,6 +66,14 @@ namespace BizarreBrigade.Gameplay
         private float _parrySeqTimer;
         private float _parryTotalDaze;
 
+        private bool _counterDashActive;
+        private bool _counterDashExtreme;
+        private EnemyAgent _counterDashTarget;
+        private Vector3 _counterDashDest;
+        private Vector2 _counterDashDir;
+        private float _counterDashTimer;
+        private float _counterDashSpeed = 52f;
+
         private float _invincibleTimer;
         private float _attackTimer;
         private float _hurtFeedbackTimer;
@@ -336,6 +344,14 @@ namespace BizarreBrigade.Gameplay
                 return;
             }
 
+            if (_counterDashActive)
+            {
+                _invincibleTimer = Mathf.Max(_invincibleTimer, 0.25f);
+                UpdateDodgeCounterDash(dt);
+                TickBoundModules(dt);
+                return;
+            }
+
             HandleMovement(dt);
             HandleActionInputs();
             TickBoundModules(dt);
@@ -453,6 +469,7 @@ namespace BizarreBrigade.Gameplay
                 _dodgeCounterTimer = 0f;
                 _extremeDodgeCounter = false;
                 ExecuteDodgeCounter(pushDir, extreme);
+                return true;
             }
 
             OnBumpSwing?.Invoke(swingOrigin, pushDir, 2.2f);
@@ -463,24 +480,79 @@ namespace BizarreBrigade.Gameplay
         private void ExecuteDodgeCounter(Vector2 preferredDir, bool extreme)
         {
             if (_enemyManager == null) return;
-            EnemyAgent target = _enemyManager.FindNearestEnemy(transform.position, 7.0f);
+            EnemyAgent target = _enemyManager.FindNearestEnemy(transform.position, 9.0f);
             Vector2 attackDir = target != null
                 ? ((Vector2)(target.transform.position - transform.position)).normalized
                 : (preferredDir.sqrMagnitude > 0.01f ? preferredDir.normalized : _facingDir);
             if (attackDir.sqrMagnitude <= 0.01f) attackDir = Vector2.right;
 
             UpdateFacing(attackDir.x);
-            if (Stats.Get(StatType.MoveSpeed) > 0f)
+            _dodgeDashTimer = 0f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.42f);
+            // Early dodge counter cancels Bullet Time immediately so grayscale fades cleanly while rushing in
+            CombatClock?.EndBulletTime();
+
+            float faceOffset = target != null ? (target.Radius + 0.65f) : 0f;
+            Vector3 dest = target != null
+                ? ArenaBounds.ClampPlayable(target.transform.position - (Vector3)(attackDir * faceOffset))
+                : ArenaBounds.ClampPlayable(transform.position + (Vector3)(attackDir * 2.4f));
+
+            float distToDest = Vector3.Distance(transform.position, dest);
+            if (Stats.Get(StatType.MoveSpeed) <= 0f || distToDest <= 0.50f)
             {
-                Vector3 dashDest = target != null && (target.transform.position - transform.position).sqrMagnitude > 2.2f
-                    ? Vector3.MoveTowards(transform.position, target.transform.position, 1.35f)
-                    : transform.position + (Vector3)(attackDir * 0.75f);
-                transform.position = ArenaBounds.ClampPlayable(dashDest);
+                if (Stats.Get(StatType.MoveSpeed) > 0f) transform.position = dest;
+                PerformDodgeCounterStrike(attackDir, extreme, target);
+                return;
             }
 
-            Vector3 cleaveCenter = transform.position + (Vector3)(attackDir * 1.15f);
-            // Early dodge counter cancels Bullet Time so grayscale sweeps smoothly back to color
-            CombatClock?.EndBulletTime();
+            // High-speed gap-closing dash straight to enemy's face (~0.07s–0.09s) with cyan afterimages
+            _counterDashActive = true;
+            _counterDashExtreme = extreme;
+            _counterDashTarget = target;
+            _counterDashDest = dest;
+            _counterDashDir = attackDir;
+            _counterDashTimer = 0f;
+            _counterDashSpeed = Mathf.Max(46f, distToDest / 0.08f);
+            _afterimageTimer = 0f;
+            VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.96f, 1f, 0.72f), 0.20f);
+        }
+
+        private void UpdateDodgeCounterDash(float dt)
+        {
+            _counterDashTimer += dt;
+            if (_counterDashTarget != null && !_counterDashTarget.IsDead)
+            {
+                Vector2 liveVec = _counterDashTarget.transform.position - transform.position;
+                if (liveVec.sqrMagnitude > 0.01f) _counterDashDir = liveVec.normalized;
+                _counterDashDest = ArenaBounds.ClampPlayable(_counterDashTarget.transform.position - (Vector3)(_counterDashDir * (_counterDashTarget.Radius + 0.65f)));
+            }
+
+            Vector3 nextPos = Vector3.MoveTowards(transform.position, _counterDashDest, _counterDashSpeed * dt);
+            transform.position = ArenaBounds.ClampPlayable(nextPos);
+            UpdateFacing(_counterDashDir.x);
+
+            _afterimageTimer -= dt;
+            if (_afterimageTimer <= 0f)
+            {
+                _afterimageTimer = 0.016f;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.96f, 1f, 0.70f), 0.20f);
+            }
+
+            if ((transform.position - _counterDashDest).sqrMagnitude <= 0.04f || _counterDashTimer >= 0.11f)
+            {
+                _counterDashActive = false;
+                transform.position = _counterDashDest;
+                PerformDodgeCounterStrike(_counterDashDir, _counterDashExtreme, _counterDashTarget);
+            }
+        }
+
+        private void PerformDodgeCounterStrike(Vector2 attackDir, bool extreme, EnemyAgent target)
+        {
+            if (_enemyManager == null) return;
+            _qBounceTimer = QBounceDuration;
+            Vector3 cleaveCenter = target != null && !target.IsDead
+                ? Vector3.Lerp(transform.position, target.transform.position, 0.65f)
+                : transform.position + (Vector3)(attackDir * 0.95f);
             VfxManager.Instance?.SpawnDodgeCounterVfx(cleaveCenter, attackDir, extreme);
             CombatClock?.TriggerHitstop(extreme ? 0.055f : 0.03f);
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();

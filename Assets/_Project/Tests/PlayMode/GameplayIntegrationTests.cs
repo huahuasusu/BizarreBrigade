@@ -790,5 +790,52 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator P2_DodgeCounter_RushesDirectlyToEnemyFace_OnTrigger()
+        {
+            var root = new GameObject("TestDodgeRushRoot");
+            root.AddComponent<SpriteRenderer>();
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var clock = new ActionCombatClock();
+
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.CombatClock = clock;
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 300, speed: 0.1f, contactDmg: 5f, immediate: true, forcePersonality: UnitPersonality.Steady));
+            var foe = enemyMgr.ActiveEnemies[0];
+            foe.transform.position = player.transform.position + Vector3.right * 1.6f;
+            foe.WarningKind = TelegraphWarningKind.RedDodge;
+
+            // Dodge away to distance ~5.0 units from target
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.left));
+            player.transform.position = foe.transform.position + Vector3.left * 5.0f;
+            Assert.IsTrue(player.HasCounterShotReady);
+
+            int hpBefore = foe.CurrentHP;
+            Assert.IsTrue(player.TryTriggerBump(Vector2.right));
+            for (int i = 0; i < 6; i++)
+            {
+                clock.Step(0.025f, out float pDt, out _);
+                player.Tick(pDt);
+            }
+
+            float finalDist = Vector3.Distance(player.transform.position, foe.transform.position);
+            Assert.LessOrEqual(finalDist, foe.Radius + 0.80f);
+            Assert.Less(foe.CurrentHP, hpBefore);
+
+            yield return null;
+            enemyMgr.ClearAll(dropLoot: false);
+            projMgr.ClearAll();
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
