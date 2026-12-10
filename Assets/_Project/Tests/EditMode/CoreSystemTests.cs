@@ -227,5 +227,33 @@ namespace BizarreBrigade.Tests.EditMode
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
             }
         }
+
+        [Test]
+        public void ContentStudio_SaveAllAndReload_PreservesAllTablesWithZeroErrors()
+        {
+            var src = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
+            string tempDir = Path.Combine(Path.GetTempPath(), $"bb_cfg_rt_{System.Guid.NewGuid():N}");
+            try
+            {
+                ConfigDatabase.SaveAll(
+                    tempDir,
+                    new List<CompanionConfigDto>(src.Companions),
+                    new List<ItemConfigDto>(src.Items),
+                    new List<EnemyConfigDto>(src.Enemies),
+                    new List<WaveConfigDto>(src.Waves));
+
+                var reloaded = ConfigDatabase.LoadFromDirectory(tempDir);
+                Assert.AreEqual(0, reloaded.ValidationErrors.Count, string.Join("\n", reloaded.ValidationErrors));
+                Assert.AreEqual(src.Companions.Count, reloaded.Companions.Count);
+                Assert.AreEqual(src.Items.Count, reloaded.Items.Count);
+                Assert.AreEqual(src.Enemies.Count, reloaded.Enemies.Count);
+                Assert.AreEqual(src.Waves.Count, reloaded.Waves.Count);
+                Assert.AreEqual(src.Enemies[1].EvaluateHP(5), reloaded.Enemies[1].EvaluateHP(5));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }

@@ -165,6 +165,28 @@ namespace BizarreBrigade.Core
 
         public static void ClearCache() => _default = null;
 
+        public static void SaveAll(
+            string configDir,
+            List<CompanionConfigDto> companions,
+            List<ItemConfigDto> items,
+            List<EnemyConfigDto> enemies,
+            List<WaveConfigDto> waves)
+        {
+            Directory.CreateDirectory(configDir);
+            if (companions != null) WriteJsonTable(configDir, "companions.json", new CompanionConfigTable { companions = companions.ToArray() });
+            if (items != null) WriteJsonTable(configDir, "items.json", new ItemConfigTable { items = items.ToArray() });
+            if (enemies != null) WriteJsonTable(configDir, "enemies.json", new EnemyConfigTable { enemies = enemies.ToArray() });
+            if (waves != null) WriteJsonTable(configDir, "waves.json", new WaveConfigTable { waves = waves.ToArray() });
+            ClearCache();
+        }
+
+        private static void WriteJsonTable<T>(string dir, string fileName, T table)
+        {
+            string path = Path.Combine(dir, fileName);
+            string json = JsonUtility.ToJson(table, prettyPrint: true);
+            File.WriteAllText(path, json + Environment.NewLine);
+        }
+
         public EnemyConfigDto GetEnemy(string id)
         {
             return id != null && _enemiesById.TryGetValue(id, out var dto) ? dto : null;
