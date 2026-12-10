@@ -46,14 +46,30 @@ namespace BizarreBrigade.Gameplay
                 maxSize: 512);
         }
 
-        public void SpawnProjectile(Vector3 pos, Vector2 dir, float rawDmg, float critRate, float critDmg, int pierce, bool appliesSlow = false, float speed = 14f)
+        public void SpawnProjectile(
+            Vector3 pos,
+            Vector2 dir,
+            float rawDmg,
+            float critRate,
+            float critDmg,
+            int pierce,
+            bool appliesSlow = false,
+            float speed = 14f,
+            ElementType element = ElementType.Physical,
+            float anomalyBuildup = 0f,
+            float anomalyProficiency = 0f)
         {
             if (projectilePrefab == null) return;
             ProjectileAgent proj = _pool.Get();
             proj.transform.position = pos;
-            proj.ResetState(dir, rawDmg, critRate, critDmg, pierce, appliesSlow, speed: speed);
+            proj.ResetState(dir, rawDmg, critRate, critDmg, pierce, appliesSlow, speed: speed, element: element, anomalyBuildup: anomalyBuildup, anomalyProficiency: anomalyProficiency);
             var sr = proj.GetComponent<SpriteRenderer>();
-            if (sr != null) sr.color = appliesSlow ? new Color(0.55f, 0.92f, 1f, 1f) : Color.white;
+            if (sr != null)
+            {
+                sr.color = appliesSlow
+                    ? new Color(0.55f, 0.92f, 1f, 1f)
+                    : (anomalyBuildup > 0f && element != ElementType.Physical ? AnomalyState.GetElementColor(element) : Color.white);
+            }
             _active.Add(proj);
             AudioManager.Instance?.Play(SfxKind.Shoot, 0.15f);
         }
@@ -98,6 +114,16 @@ namespace BizarreBrigade.Gameplay
                         {
                             enemy.TakeDamage(res.FinalDamage, p.transform.position);
                             if (p.AppliesSlow) enemy.ApplySlow(2.0f);
+                            if (p.AnomalyBuildup > 0f && !enemy.IsDead)
+                            {
+                                enemy.ApplyElementalBuildup(p.Element, p.AnomalyBuildup, p.AnomalyProficiency);
+                            }
+                            if (!enemy.IsDead && enemy.Anomaly.TryConsumeShockArc())
+                            {
+                                int shockArcDmg = Mathf.Max(2, Mathf.RoundToInt(res.FinalDamage * 0.40f));
+                                enemy.TakeDamage(shockArcDmg, p.transform.position);
+                                FloatingTextManager.Instance?.SpawnText(enemy.transform.position + Vector3.right * 0.25f, shockArcDmg.ToString(), AnomalyState.GetElementColor(ElementType.Electric));
+                            }
                             if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 3f);
                             AudioManager.Instance?.Play(res.IsCrit ? SfxKind.Crit : SfxKind.Hit, res.IsCrit ? 0.35f : 0.22f);
                             FloatingTextManager.Instance?.SpawnText(

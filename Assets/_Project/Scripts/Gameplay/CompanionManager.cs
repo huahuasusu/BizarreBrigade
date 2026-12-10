@@ -106,7 +106,29 @@ namespace BizarreBrigade.Gameplay
         public UnitPersonality Personality { get; }
         public PersonalityProfile PersonalityProfile { get; }
         public float BaseScaleFactor { get; }
+        public int StarLevel { get; set; } = 1;
+        public float StarDamageMultiplier => StarLevel >= 3 ? 3.0f : (StarLevel == 2 ? 1.75f : 1.0f);
+        public float StarScaleMultiplier => StarLevel >= 3 ? 1.38f : (StarLevel == 2 ? 1.20f : 1.0f);
+        public float EffectiveScale => BaseScaleFactor * StarScaleMultiplier;
         public bool IsReturning { get; set; }
+
+        public void RefreshStarVisuals()
+        {
+            if (ViewObject == null) return;
+            ViewObject.transform.localScale = Vector3.one * EffectiveScale;
+            var aura = ViewObject.transform.Find("AllyAura");
+            if (aura != null)
+            {
+                var sr = aura.GetComponent<SpriteRenderer>();
+                if (sr != null)
+                {
+                    sr.color = StarLevel >= 3
+                        ? new Color(1.00f, 0.84f, 0.22f, 0.92f)
+                        : (StarLevel == 2 ? new Color(0.78f, 0.90f, 1.00f, 0.85f) : new Color(0.32f, 0.94f, 0.62f, 0.68f));
+                }
+                aura.localScale = new Vector3(0.96f * StarScaleMultiplier, 0.44f * StarScaleMultiplier, 1f);
+            }
+        }
         public readonly HashSet<int> BumpHitEnemies = new HashSet<int>();
         public readonly List<BoundModuleInstance> BoundModules = new List<BoundModuleInstance>();
 
@@ -349,6 +371,25 @@ namespace BizarreBrigade.Gameplay
             SpawnCompanion(candidates[UnityEngine.Random.Range(0, candidates.Count)]);
         }
 
+        public int GetOwnedCopyCount(string companionId, int starFilter = 0)
+        {
+            if (string.IsNullOrEmpty(companionId)) return 0;
+            int count = 0;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                if (_companions[i].Config.Id == companionId && (starFilter <= 0 || _companions[i].StarLevel == starFilter))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public bool CanMergeCompanionWhenFull(string companionId)
+        {
+            return GetOwnedCopyCount(companionId, 1) >= 2;
+        }
+
         public void ClearAllCompanions()
         {
             for (int i = _companions.Count - 1; i >= 0; i--)
@@ -407,7 +448,60 @@ namespace BizarreBrigade.Gameplay
             }
 
             _companions.Add(comp);
+            TryMergeCompanions(entry.Id);
             RecalculateSynergies();
+        }
+
+        public bool TryMergeCompanions(string catalogId)
+        {
+            if (string.IsNullOrEmpty(catalogId)) return false;
+            bool mergedAny = false;
+            for (int star = 1; star <= 2; star++)
+            {
+                while (true)
+                {
+                    var matching = new List<CompanionInstance>(3);
+                    for (int i = 0; i < _companions.Count; i++)
+                    {
+                        if (_companions[i].Config.Id == catalogId && _companions[i].StarLevel == star)
+                        {
+                            matching.Add(_companions[i]);
+                            if (matching.Count == 3) break;
+                        }
+                    }
+                    if (matching.Count < 3) break;
+
+                    CompanionInstance keeper = matching[0];
+                    keeper.StarLevel = star + 1;
+                    keeper.RefreshStarVisuals();
+
+                    for (int k = 1; k < 3; k++)
+                    {
+                        CompanionInstance sacrifice = matching[k];
+                        for (int m = 0; m < sacrifice.BoundModules.Count; m++)
+                        {
+                            sacrifice.BoundModules[m].Module.OnCleanup(sacrifice.BoundModules[m].Context);
+                        }
+                        _companions.Remove(sacrifice);
+                        if (sacrifice.ViewObject != null) Destroy(sacrifice.ViewObject);
+                    }
+
+                    if (keeper.ViewObject != null)
+                    {
+                        Vector3 pos = keeper.ViewObject.transform.position;
+                        Color burstCol = keeper.StarLevel >= 3 ? new Color(1f, 0.85f, 0.22f) : new Color(0.55f, 0.90f, 1f);
+                        VfxManager.Instance?.SpawnShockwaveRing(pos, burstCol, 0.4f, 3.2f, 0.30f);
+                        VfxManager.Instance?.SpawnBurst(pos, burstCol, 14);
+                        string label = keeper.StarLevel >= 3
+                            ? $"★★★ {keeper.Config.DisplayName} 满星觉醒!"
+                            : $"★★ {keeper.Config.DisplayName} 升星!";
+                        FloatingTextManager.Instance?.SpawnText(pos + Vector3.up * 0.9f, label, burstCol, isBig: true);
+                    }
+                    AudioManager.Instance?.Play(SfxKind.ChestOpen, 0.55f);
+                    mergedAny = true;
+                }
+            }
+            return mergedAny;
         }
 
         public void NotifyEnemyKilled(EnemyAgent killed)
@@ -439,8 +533,9 @@ namespace BizarreBrigade.Gameplay
             int gold = 0;
             for (int i = 0; i < _companions.Count; i++)
             {
-                if (_companions[i].Config.Id == "comp_tv") gold += 8;
-                else if (_companions[i].Config.Id == "comp_cat") gold += 12;
+                int mult = _companions[i].StarLevel >= 3 ? 3 : (_companions[i].StarLevel == 2 ? 2 : 1);
+                if (_companions[i].Config.Id == "comp_tv") gold += 8 * mult;
+                else if (_companions[i].Config.Id == "comp_cat") gold += 12 * mult;
             }
             if (ActiveSynergies.TryGetValue(SynergyTag.Economy, out var eco))
             {
@@ -458,7 +553,7 @@ namespace BizarreBrigade.Gameplay
                 comp.LaunchEffectTimer = 0f;
                 comp.Velocity = Vector3.zero;
                 comp.BumpHitEnemies.Clear();
-                comp.ViewObject.transform.localScale = Vector3.one;
+                comp.ViewObject.transform.localScale = Vector3.one * comp.EffectiveScale;
                 comp.ViewObject.transform.localRotation = Quaternion.identity;
                 comp.WorldWanderTarget = comp.ViewObject.transform.position;
             }
@@ -607,7 +702,7 @@ namespace BizarreBrigade.Gameplay
                 comp.Velocity = new Vector3(comp.Velocity.x, -comp.Velocity.y, 0f);
             }
             comp.ViewObject.transform.position = pos;
-            comp.ViewObject.transform.localScale = Vector3.Lerp(comp.ViewObject.transform.localScale, Vector3.one, dt * 8f);
+            comp.ViewObject.transform.localScale = Vector3.Lerp(comp.ViewObject.transform.localScale, Vector3.one * comp.EffectiveScale, dt * 8f);
             float spinDegPerSec = comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova ? 1080f : 900f;
             comp.ViewObject.transform.Rotate(0f, 0f, spinDegPerSec * dt);
 
@@ -618,14 +713,14 @@ namespace BizarreBrigade.Gameplay
                 comp.WorldWanderTarget = ArenaBounds.ClampPlayable(new Vector3(nearPlayer.x, nearPlayer.y, 0f));
                 comp.WanderTimer = 1.2f;
                 comp.OutOfRangeTimer = (pos - _player.transform.position).sqrMagnitude > (6.8f * 6.8f) ? 0.6f : 0f;
-                comp.ViewObject.transform.localScale = Vector3.one;
+                comp.ViewObject.transform.localScale = Vector3.one * comp.EffectiveScale;
                 comp.ViewObject.transform.localRotation = Quaternion.identity;
                 return;
             }
 
             bool launchHandledByModule = false;
             float launchBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
-            float launchRawDmg = (comp.Config.BaseDamage + launchBonus) * (1f + _player.Stats.Get(StatType.DamagePct));
+            float launchRawDmg = (comp.Config.BaseDamage * comp.StarDamageMultiplier + launchBonus) * (1f + _player.Stats.Get(StatType.DamagePct));
             for (int i = 0; i < comp.BoundModules.Count; i++)
             {
                 var ctx = comp.BoundModules[i].Context;
@@ -649,7 +744,7 @@ namespace BizarreBrigade.Gameplay
                 {
                     comp.LaunchEffectTimer += 0.060f;
                     SpawnSlashVfx(pos, comp.LaunchAngleDeg);
-                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * 0.35f, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f);
+                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * 0.35f * comp.StarDamageMultiplier, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f, comp.Config.Element, comp.StarLevel >= 2 ? 2.65f : 2.1f);
                     comp.LaunchAngleDeg += 54f;
                 }
                 return;
@@ -660,10 +755,21 @@ namespace BizarreBrigade.Gameplay
                 while (comp.LaunchEffectTimer <= 0f)
                 {
                     comp.LaunchEffectTimer += 0.015f;
-                    FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.26f,
+                    float orbDmg = comp.Config.BaseDamage * 0.26f * comp.StarDamageMultiplier;
+                    int orbPierce = (comp.Config.Id == "bm_abyss_eye" ? 3 : 1) + (comp.StarLevel >= 3 ? 1 : 0);
+                    FireSpinningOrb(pos, comp.LaunchAngleDeg, orbDmg,
                         appliesSlow: comp.Config.Id == "comp_snowman",
-                        pierce: comp.Config.Id == "bm_abyss_eye" ? 3 : 1,
-                        speed: 12.5f);
+                        pierce: orbPierce,
+                        speed: 12.5f,
+                        element: comp.Config.Element);
+                    if (comp.StarLevel >= 2)
+                    {
+                        FireSpinningOrb(pos, comp.LaunchAngleDeg + 180f, orbDmg,
+                            appliesSlow: comp.Config.Id == "comp_snowman",
+                            pierce: orbPierce,
+                            speed: 12.5f,
+                            element: comp.Config.Element);
+                    }
                     comp.LaunchAngleDeg += 16.2f;
                 }
             }
@@ -679,7 +785,7 @@ namespace BizarreBrigade.Gameplay
                 float hitR = enemy.Radius + 0.55f;
                 if ((enemy.transform.position - pos).sqrMagnitude <= hitR * hitR)
                 {
-                    float baseBump = Mathf.Max(10f, comp.Config.BaseDamage + _player.Stats.Get(StatType.BrigadeMeleeDmg));
+                    float baseBump = Mathf.Max(10f, comp.Config.BaseDamage * comp.StarDamageMultiplier + _player.Stats.Get(StatType.BrigadeMeleeDmg));
                     float raw = baseBump * (1f + _player.Stats.Get(StatType.DamagePct));
                     var res = DamageCalculator.Resolve(new DamageRequest(
                         rawDamage: raw,
@@ -689,7 +795,12 @@ namespace BizarreBrigade.Gameplay
                     if (!res.WasIgnored)
                     {
                         enemy.TakeDamage(res.FinalDamage, pos);
-                        if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 32f);
+                        if (!enemy.IsDead)
+                        {
+                            float buildup = 28f * _player.AnomalyBuildupMultiplier;
+                            enemy.ApplyElementalBuildup(comp.Config.Element, buildup, _player.Stats.GetByKey("anomaly_mastery"));
+                        }
+                        if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 32f * (1f + _player.Stats.GetByKey("daze_efficiency")));
                         enemy.transform.position += comp.Velocity.normalized * 1.15f;
                         VfxManager.Instance?.SpawnBurst(enemy.transform.position, new Color(1f, 0.85f, 0.3f), 4);
                         FloatingTextManager.Instance?.SpawnText(
@@ -702,10 +813,10 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        private void PerformWhirlwindSlash(Vector3 center, float baseDmg, bool appliesSlow = false, float knockback = 0.45f)
+        private void PerformWhirlwindSlash(Vector3 center, float baseDmg, bool appliesSlow = false, float knockback = 0.45f, ElementType element = ElementType.Physical, float slashRadius = 2.1f)
         {
             if (_enemyManager == null) return;
-            const float slashRadiusSq = 2.1f * 2.1f;
+            float slashRadiusSq = slashRadius * slashRadius;
             var enemies = _enemyManager.ActiveEnemies;
 
             for (int i = 0; i < enemies.Count; i++)
@@ -724,7 +835,8 @@ namespace BizarreBrigade.Gameplay
                 if (!res.WasIgnored)
                 {
                     enemy.TakeDamage(res.FinalDamage, center);
-                    if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 22f);
+                    if (!enemy.IsDead) enemy.ApplyElementalBuildup(element, 24f * _player.AnomalyBuildupMultiplier, _player.Stats.GetByKey("anomaly_mastery"));
+                    if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 22f * (1f + _player.Stats.GetByKey("daze_efficiency")));
                     if (appliesSlow) enemy.ApplySlow(2.0f);
                     if (toEnemy.sqrMagnitude > 0.01f) enemy.transform.position += toEnemy.normalized * knockback;
                     FloatingTextManager.Instance?.SpawnText(
@@ -751,7 +863,7 @@ namespace BizarreBrigade.Gameplay
             Destroy(go, 0.14f);
         }
 
-        private void FireSpinningOrb(Vector3 origin, float angleDeg, float baseDmg, bool appliesSlow = false, int pierce = 1, float speed = 10.0f)
+        private void FireSpinningOrb(Vector3 origin, float angleDeg, float baseDmg, bool appliesSlow = false, int pierce = 1, float speed = 10.0f, ElementType element = ElementType.Ether)
         {
             if (_projectileManager == null) return;
             float dmg = (baseDmg + _player.Stats.Get(StatType.BrigadeRangedDmg)) * (1f + _player.Stats.Get(StatType.DamagePct));
@@ -759,7 +871,7 @@ namespace BizarreBrigade.Gameplay
             float critDmg = _player.Stats.Get(StatType.CritDamage);
 
             float rad = angleDeg * Mathf.Deg2Rad;
-            _projectileManager.SpawnProjectile(origin, new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)), dmg, critRate, critDmg, pierce, appliesSlow, speed: speed);
+            _projectileManager.SpawnProjectile(origin, new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)), dmg, critRate, critDmg, pierce, appliesSlow, speed: speed, element: element, anomalyBuildup: 16f * _player.AnomalyBuildupMultiplier, anomalyProficiency: _player.Stats.GetByKey("anomaly_mastery"));
         }
 
         private void TickAutonomousMovement(CompanionInstance comp, float range, float dt)
@@ -976,7 +1088,7 @@ namespace BizarreBrigade.Gameplay
             if (comp.ViewObject == null) return;
             comp.AnimPhase += dt * (isMoving ? 10.5f : 3.2f) * comp.PersonalityProfile.SpeedMultiplier;
             float bounce = Mathf.Sin(comp.AnimPhase) * (isMoving ? 0.065f : 0.025f);
-            float scale = comp.BaseScaleFactor;
+            float scale = comp.EffectiveScale;
             comp.ViewObject.transform.localScale = new Vector3((1f - bounce * 0.7f) * scale, (1f + bounce) * scale, 1f);
 
             if (comp.Renderer != null && Mathf.Abs(comp.SmoothVelocity.x) > 0.25f)
@@ -993,7 +1105,9 @@ namespace BizarreBrigade.Gameplay
             if (comp.CooldownTimer > 0f) return;
 
             float cooldownFactor = comp.PersonalityProfile.CooldownMultiplier;
-            float damageFactor = comp.PersonalityProfile.DamageMultiplier;
+            float damageFactor = comp.PersonalityProfile.DamageMultiplier * comp.StarDamageMultiplier;
+            float buildup = 20f * _player.AnomalyBuildupMultiplier * (comp.StarLevel >= 2 ? 1.25f : 1f);
+            float prof = _player.Stats.GetByKey("anomaly_mastery");
 
             if (comp.BoundModules.Count > 0)
             {
@@ -1038,8 +1152,8 @@ namespace BizarreBrigade.Gameplay
                     // Signature trait: Shaman fires 2 spread orbs (-10 deg, +10 deg)
                     Vector2 dirA = Quaternion.Euler(0f, 0f, -10f) * dir;
                     Vector2 dirB = Quaternion.Euler(0f, 0f, 10f) * dir;
-                    _projectileManager.SpawnProjectile(comp.ViewObject.transform.position, dirA, dmg, _player.Stats.Get(StatType.CritRate), _player.Stats.Get(StatType.CritDamage), pierce, slow);
-                    _projectileManager.SpawnProjectile(comp.ViewObject.transform.position, dirB, dmg, _player.Stats.Get(StatType.CritRate), _player.Stats.Get(StatType.CritDamage), pierce, slow);
+                    _projectileManager.SpawnProjectile(comp.ViewObject.transform.position, dirA, dmg, _player.Stats.Get(StatType.CritRate), _player.Stats.Get(StatType.CritDamage), pierce, slow, element: comp.Config.Element, anomalyBuildup: buildup, anomalyProficiency: prof);
+                    _projectileManager.SpawnProjectile(comp.ViewObject.transform.position, dirB, dmg, _player.Stats.Get(StatType.CritRate), _player.Stats.Get(StatType.CritDamage), pierce, slow, element: comp.Config.Element, anomalyBuildup: buildup, anomalyProficiency: prof);
                 }
                 else
                 {
@@ -1050,7 +1164,10 @@ namespace BizarreBrigade.Gameplay
                         _player.Stats.Get(StatType.CritRate),
                         _player.Stats.Get(StatType.CritDamage),
                         pierce,
-                        slow);
+                        slow,
+                        element: comp.Config.Element,
+                        anomalyBuildup: buildup,
+                        anomalyProficiency: prof);
                 }
             }
             else
@@ -1069,7 +1186,8 @@ namespace BizarreBrigade.Gameplay
                 if (!res.WasIgnored)
                 {
                     target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
-                    if (target.Daze.HasDazeBar) _enemyManager.ApplyDaze(target, 14f);
+                    if (!target.IsDead) target.ApplyElementalBuildup(comp.Config.Element, buildup * 1.3f, prof);
+                    if (target.Daze.HasDazeBar) _enemyManager.ApplyDaze(target, 14f * (1f + _player.Stats.GetByKey("daze_efficiency")));
                     if (comp.Config.Id == "comp_penguin") target.ApplySlow(2.0f);
                     float knock = comp.Config.Id == "comp_bull" ? 1.5f : 0.45f;
                     Vector3 pushDir = (target.transform.position - comp.ViewObject.transform.position).normalized;

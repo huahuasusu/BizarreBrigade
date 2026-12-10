@@ -122,7 +122,14 @@ namespace BizarreBrigade.Gameplay
             }
             else if (phase == GamePhase.Shop)
             {
-                DrawShopInteractionCard(t, vw, vh);
+                if (_gm.HasPendingResonia)
+                {
+                    DrawResoniaChoiceOverlay(t, vw, vh);
+                }
+                else
+                {
+                    DrawShopInteractionCard(t, vw, vh);
+                }
             }
             else if (phase == GamePhase.Victory || phase == GamePhase.GameOver)
             {
@@ -689,7 +696,14 @@ namespace BizarreBrigade.Gameplay
 
                 float infoX = cx + 116f;
                 float infoW = cw - 292f;
-                ProceduralUITheme.DrawOutlinedText(new Rect(infoX, cy + 14, infoW, 26), offer.DisplayName, t.SubTitleStyle, ProceduralUITheme.AmberText, Color.black, 1.3f);
+                string mergeHint = "";
+                if (offer.IsCompanion && _companions != null)
+                {
+                    int oneStarCopies = _companions.GetOwnedCopyCount(offer.Id, 1);
+                    if (oneStarCopies >= 2) mergeHint = "  [可3合1升★★!]";
+                    else if (oneStarCopies == 1) mergeHint = "  [已有1/3]";
+                }
+                ProceduralUITheme.DrawOutlinedText(new Rect(infoX, cy + 14, infoW, 26), offer.DisplayName + mergeHint, t.SubTitleStyle, ProceduralUITheme.AmberText, Color.black, 1.3f);
 
                 float descTop = cy + 44f;
                 if (offer.IsCompanion && entry != null && entry.Tags.Length > 0)
@@ -937,8 +951,9 @@ namespace BizarreBrigade.Gameplay
                     t.DrawPanel(new Rect(0, y, viewContent.width, 66f), t.RecessedStyle);
                     Texture2D compTex = RuntimeSpriteFactory.GetPixelSprite(c.SpriteKind)?.texture;
                     t.DrawFramedSpriteBadge(new Rect(12, y + 11, 44, 44), compTex, ProceduralUITheme.SlotPurpleBorder, ProceduralUITheme.SubCardBg);
+                    string starBadge = new string('★', Mathf.Clamp(compInst.StarLevel, 1, 3)) + " ";
                     string personalityTag = $" [{compInst.PersonalityProfile.DisplayName}]";
-                    ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 90, 22f), c.DisplayName + personalityTag, t.LabelStyle, c.ThemeColor, Color.black, 1.1f);
+                    ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 90, 22f), starBadge + c.DisplayName + personalityTag, t.LabelStyle, compInst.StarLevel >= 3 ? ProceduralUITheme.AmberText : c.ThemeColor, Color.black, 1.1f);
                     ProceduralUITheme.DrawShadowText(new Rect(68, y + 33, viewContent.width - 90, 24f), c.Description.Replace('\n', ' '), t.MutedSmallStyle, new Color(0.78f, 0.86f, 0.96f), Color.black);
                     y += 72f;
                 }
@@ -1250,6 +1265,66 @@ namespace BizarreBrigade.Gameplay
                     Color.black);
                 idx++;
             }
+        }
+
+        private void DrawResoniaChoiceOverlay(ProceduralUITheme t, float vw, float vh)
+        {
+            var choices = _gm.PendingResoniaChoices;
+            if (choices == null || choices.Count == 0) return;
+
+            Color prev = GUI.color;
+            GUI.color = new Color(0.01f, 0.02f, 0.06f, 0.82f);
+            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
+            GUI.color = prev;
+
+            float w = Mathf.Min(760f, vw - 40f);
+            float h = 340f;
+            float x = (vw - w) * 0.5f;
+            float y = (vh - h) * 0.5f;
+
+            t.DrawPanel(new Rect(x, y, w, h), t.ModalStyle);
+            ProceduralUITheme.DrawOutlinedText(
+                new Rect(x, y + 18f, w, 30f),
+                "波次胜利 · 鸣徽三选一 (ZZZ Resonia)",
+                t.TitleStyle,
+                ProceduralUITheme.AmberText,
+                Color.black,
+                1.6f);
+
+            float cardGap = 16f;
+            float cardW = (w - 56f - cardGap * 2f) / 3f;
+            float cardH = 216f;
+            float cardY = y + 66f;
+
+            for (int i = 0; i < choices.Count && i < 3; i++)
+            {
+                ResoniaCard card = choices[i];
+                float cx = x + 28f + i * (cardW + cardGap);
+                Rect cr = new Rect(cx, cardY, cardW, cardH);
+                t.DrawPanel(cr, t.SlotPurpleStyle);
+
+                Color catCol = ResoniaWallet.GetCategoryColor(card.Category);
+                int ownedCat = _player != null && _player.Resonia != null ? _player.Resonia.GetCount(card.Category) : 0;
+                string catLabel = $"{ResoniaWallet.GetCategoryTitle(card.Category)} ({ownedCat}/4)";
+
+                t.DrawPanel(new Rect(cx + 12f, cardY + 12f, cardW - 24f, 26f), t.RecessedStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 12f, cardY + 12f, cardW - 24f, 26f), catLabel, t.BadgeTextStyle, catCol, Color.black);
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx + 12f, cardY + 48f, cardW - 24f, 44f), card.Title, t.SubTitleStyle, Color.white, Color.black, 1.2f);
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 14f, cardY + 98f, cardW - 28f, 68f), card.Description, t.SmallStyle, new Color(0.88f, 0.94f, 1f), Color.black);
+
+                if (GUI.Button(new Rect(cx + 18f, cardY + cardH - 44f, cardW - 36f, 34f), "选择此鸣徽", t.PrimaryButtonStyle))
+                {
+                    _gm.ChooseResoniaCard(i);
+                    break;
+                }
+            }
+
+            ProceduralUITheme.DrawShadowText(
+                new Rect(x, y + h - 38f, w, 24f),
+                "同系集齐 4 枚自动激活【核心鸣徽觉醒】",
+                t.CenterStyle,
+                ProceduralUITheme.CyanText,
+                Color.black);
         }
     }
 }

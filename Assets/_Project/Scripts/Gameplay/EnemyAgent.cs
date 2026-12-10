@@ -32,7 +32,9 @@ namespace BizarreBrigade.Gameplay
         public bool IsTrainingDummy { get; private set; }
         public float FriendlyAttackTimer { get; set; }
         public static event Action<EnemyAgent, int> OnAnyEnemyTookDamage;
+        public static event Action<EnemyAgent, AnomalyProcResult> OnAnyDisorderTriggered;
         public DazeState Daze { get; } = new DazeState();
+        public AnomalyState Anomaly { get; } = new AnomalyState();
         public TelegraphWarningKind WarningKind { get; set; }
         public float FlashTelegraphTimer { get; set; }
         public Vector3 FacingDirection { get; set; } = Vector3.right;
@@ -126,6 +128,8 @@ namespace BizarreBrigade.Gameplay
                     ? Mathf.Max(120f, 100f + maxHp * 0.08f)
                     : (Archetype == EnemyArchetype.ShieldElite ? Mathf.Max(70f, 55f + maxHp * 0.12f) : 0f));
             Daze.Reset(maxDaze);
+            float anomThreshold = isBoss ? Mathf.Max(140f, 90f + maxHp * 0.12f) : (Archetype == EnemyArchetype.ShieldElite ? 115f : 72f);
+            Anomaly.Reset(anomThreshold, wave: 1);
             BehaviorTimer = Random.Range(0.45f, 1.35f);
             TelegraphTimer = 0f;
             ActionTimer = 0f;
@@ -232,7 +236,7 @@ namespace BizarreBrigade.Gameplay
         public bool ApplyDaze(float amount)
         {
             if (IsDead || IsFriendlyKind || !Daze.HasDazeBar) return false;
-            bool stunnedNow = Daze.AddDaze(amount);
+            bool stunnedNow = Daze.AddDaze(amount * Anomaly.GetDazeEfficiencyMultiplier());
             if (stunnedNow)
             {
                 WarningKind = TelegraphWarningKind.None;
@@ -306,6 +310,15 @@ namespace BizarreBrigade.Gameplay
                     float t = 0.5f + 0.5f * Mathf.Sin(_glowPhase);
                     _sr.color = Color.Lerp(Profile.TintColor, new Color(0.25f, 0.82f, 1f, 1f), t);
                 }
+                else if (Anomaly.IsFrozen)
+                {
+                    _sr.color = new Color(0.55f, 0.92f, 1f, 1f);
+                }
+                else if (Anomaly.HasActiveDot)
+                {
+                    Color ec = AnomalyState.GetElementColor(Anomaly.ActiveDotElement);
+                    _sr.color = Color.Lerp(Profile.TintColor, ec, 0.42f);
+                }
                 else
                 {
                     _sr.color = _slowTimer > 0f ? new Color(0.55f, 0.85f, 1f, 1f) : Profile.TintColor;
@@ -313,12 +326,40 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
+        public void ApplyElementalBuildup(ElementType element, float amount, float anomalyProficiency = 0f)
+        {
+            if (IsDead || IsFriendlyKind || amount <= 0f) return;
+            var proc = Anomaly.AddBuildup(element, amount, anomalyProficiency);
+            if (!proc.TriggeredAnomaly) return;
+
+            Color ec = AnomalyState.GetElementColor(element);
+            if (proc.TriggeredDisorder)
+            {
+                Color prevCol = AnomalyState.GetElementColor(proc.ClearedElement);
+                VfxManager.Instance?.SpawnChainSlashExplosion(transform.position, prevCol, ec);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.95f, $"紊乱! {proc.DisorderDamage}", new Color(1f, 0.72f, 0.28f), isBig: true);
+                TakeDamage(proc.DisorderDamage, transform.position);
+                OnAnyDisorderTriggered?.Invoke(this, proc);
+            }
+            else
+            {
+                VfxManager.Instance?.SpawnShockwaveRing(transform.position, ec, 0.35f, 2.2f, 0.25f);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.75f, AnomalyState.GetAnomalyLabel(element), ec, isBig: true);
+            }
+
+            if (proc.InstantBurstDamage > 0 && !IsDead)
+            {
+                TakeDamage(proc.InstantBurstDamage, transform.position);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.4f, proc.InstantBurstDamage.ToString(), ec, isBig: true);
+            }
+        }
+
         public bool TakeDamage(int damage, Vector3? hitSourcePos = null)
         {
             if (IsDead || IsFriendlyKind) return false;
-            int finalDamage = Daze.IsStunned
-                ? Mathf.Max(1, Mathf.RoundToInt(damage * Daze.GetDamageMultiplier()))
-                : damage;
+            float dmgFloat = Daze.IsStunned ? damage * Daze.GetDamageMultiplier() : damage;
+            if (Anomaly.IsFrozen) dmgFloat *= 1.35f;
+            int finalDamage = Mathf.Max(1, Mathf.RoundToInt(dmgFloat));
             if (!Daze.IsStunned && FrontDamageReduction > 0f && hitSourcePos.HasValue)
             {
                 Vector3 toSource = hitSourcePos.Value - transform.position;

@@ -164,10 +164,12 @@ namespace BizarreBrigade.Gameplay
             int curHp = _player.CurrentHP;
             int maxHp = _player.Stats.GetInt(StatType.MaxHP);
 
+            bool canMerge = offer.IsCompanion && _companions.CanMergeCompanionWhenFull(offer.Id);
             var result = _gm.Shop.TryPurchase(
                 index, discount, _companions.Companions.Count, maxComp,
                 curHp, maxHp, out int hpCost, out int maxHpCost,
-                currentWave: _gm.StateMachine.CurrentWave);
+                currentWave: _gm.StateMachine.CurrentWave,
+                canMergeExistingCompanion: canMerge);
 
             if (result == ShopPurchaseResult.Success)
             {

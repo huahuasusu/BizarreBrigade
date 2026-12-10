@@ -384,6 +384,33 @@ namespace BizarreBrigade.Gameplay
                     continue;
                 }
 
+                enemy.Anomaly.Tick(dt, out int dotDmg, out ElementType dotElem, out int shatterDmg);
+                if (dotDmg > 0)
+                {
+                    Color ec = AnomalyState.GetElementColor(dotElem);
+                    enemy.TakeDamage(dotDmg);
+                    FloatingTextManager.Instance?.SpawnText(enemy.transform.position + Vector3.up * 0.35f, dotDmg.ToString(), ec);
+                    if (dotElem == ElementType.Ether)
+                    {
+                        SplashEtherCorruption(enemy, Mathf.Max(1, Mathf.RoundToInt(dotDmg * 0.7f)));
+                    }
+                    if (enemy.IsDead) continue;
+                }
+                if (shatterDmg > 0)
+                {
+                    enemy.TakeDamage(shatterDmg);
+                    FloatingTextManager.Instance?.SpawnText(enemy.transform.position + Vector3.up * 0.6f, $"碎冰! {shatterDmg}", AnomalyState.GetElementColor(ElementType.Ice), isBig: true);
+                    VfxManager.Instance?.SpawnBurst(enemy.transform.position, AnomalyState.GetElementColor(ElementType.Ice), 8);
+                    if (enemy.IsDead) continue;
+                }
+
+                if (enemy.Anomaly.IsFrozen)
+                {
+                    if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
+                    enemy.HideTelegraph();
+                    continue;
+                }
+
                 if (enemy.Daze.IsStunned)
                 {
                     enemy.Daze.Tick(dt);
@@ -742,6 +769,21 @@ namespace BizarreBrigade.Gameplay
                     enemy.TelegraphTimer = 0.65f;
                     VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.35f, new Color(1f, 0.20f, 0.28f), 3.6f);
                     AudioManager.Instance?.Play(SfxKind.RedPrompt, 0.55f);
+                }
+            }
+        }
+
+        private void SplashEtherCorruption(EnemyAgent source, int splashDmg)
+        {
+            Vector3 center = source.transform.position;
+            const float radiusSq = 2.5f * 2.5f;
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent other = _activeEnemies[i];
+                if (other == source || other.IsDead || other.IsFriendlyKind) continue;
+                if ((other.transform.position - center).sqrMagnitude <= radiusSq)
+                {
+                    other.TakeDamage(splashDmg, center);
                 }
             }
         }

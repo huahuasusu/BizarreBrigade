@@ -413,5 +413,48 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.IsTrue(solo.IsPureSolo);
             Assert.Greater(solo.DamagePctBonus, hybrid.DamagePctBonus);
         }
+
+        [Test]
+        public void TC20_AnomalySystem_CalculatesDisorder125PercentRemainingDot()
+        {
+            var anom = new AnomalyState();
+            anom.Reset(threshold: 100f, wave: 4);
+
+            // Apply Fire buildup to trigger Burn (5s @ 20 DPS = 100 remaining dot)
+            var fireProc = anom.AddBuildup(ElementType.Fire, 100f, anomalyProficiency: 0f, dotDpsOverride: 20f);
+            Assert.IsTrue(fireProc.TriggeredAnomaly);
+            Assert.IsFalse(fireProc.TriggeredDisorder);
+            Assert.IsTrue(anom.IsBurning);
+
+            // Advance 2.0s (3.0s Burn remains -> 60 remaining dot dmg)
+            anom.Tick(2.0f, out _, out _, out _);
+            Assert.AreEqual(3.0f, anom.ActiveDotRemaining, 0.01f);
+
+            // Inject Electric buildup to trigger Shock -> Disorder detonates 125% remaining Burn + base bonus
+            var shockProc = anom.AddBuildup(ElementType.Electric, 100f, anomalyProficiency: 0f, dotDpsOverride: 20f);
+            Assert.IsTrue(shockProc.TriggeredAnomaly);
+            Assert.IsTrue(shockProc.TriggeredDisorder);
+            Assert.AreEqual(ElementType.Fire, shockProc.ClearedElement);
+            // 60 * 1.25 + (42 + 4 * 14) = 75 + 98 = 173
+            Assert.AreEqual(173, shockProc.DisorderDamage);
+            Assert.IsTrue(anom.IsShocked);
+            Assert.IsFalse(anom.IsBurning);
+        }
+
+        [Test]
+        public void TC21_ShopLogic_Allows3Into1CompanionMergeWhenFull()
+        {
+            var shop = new ShopLogic(initialGold: 100);
+            shop.SetSlot(0, new ShopOffer("comp_primitive", "丛林人", 15, isCompanion: true));
+
+            // Full 6/6 without merge candidate blocks purchase
+            var blocked = shop.TryPurchase(0, 0f, currentCompanions: 6, maxCompanions: 6, currentHP: 20, maxHP: 20, out _, out _, currentWave: 1, canMergeExistingCompanion: false);
+            Assert.AreEqual(ShopPurchaseResult.BrigadeFull, blocked);
+
+            // Full 6/6 WITH merge candidate allows 3-into-1 fusion purchase cleanly
+            var merged = shop.TryPurchase(0, 0f, currentCompanions: 6, maxCompanions: 6, currentHP: 20, maxHP: 20, out _, out _, currentWave: 1, canMergeExistingCompanion: true);
+            Assert.AreEqual(ShopPurchaseResult.Success, merged);
+            Assert.AreEqual(85, shop.Gold);
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using BizarreBrigade.Core;
 using UnityEngine;
 
@@ -48,6 +49,9 @@ namespace BizarreBrigade.Gameplay
         public int TrainingMaxHitDamage { get; private set; }
         public int TrainingParryCount { get; private set; }
         public int TrainingDodgeCount { get; private set; }
+        public IReadOnlyList<ResoniaCard> PendingResoniaChoices => _pendingResoniaChoices;
+        public bool HasPendingResonia => _pendingResoniaChoices.Count > 0;
+        private readonly List<ResoniaCard> _pendingResoniaChoices = new List<ResoniaCard>(3);
 
         private float _spawnTimer;
         private float _chestTimer = 10f;
@@ -116,11 +120,13 @@ namespace BizarreBrigade.Gameplay
                 player.OnExtremeEvasionTriggered += HandlePlayerDodgeMetric;
             }
             EnemyAgent.OnAnyEnemyTookDamage += HandleAnyEnemyTookDamage;
+            EnemyAgent.OnAnyDisorderTriggered += HandleAnyDisorderTriggered;
         }
 
         private void OnDestroy()
         {
             EnemyAgent.OnAnyEnemyTookDamage -= HandleAnyEnemyTookDamage;
+            EnemyAgent.OnAnyDisorderTriggered -= HandleAnyDisorderTriggered;
             if (enemyManager != null)
             {
                 enemyManager.OnEnemyDefeated -= HandleEnemyDefeated;
@@ -155,6 +161,43 @@ namespace BizarreBrigade.Gameplay
         private void HandlePlayerDodgeMetric(Vector3 _)
         {
             if (IsTrainingMode) TrainingDodgeCount++;
+        }
+
+        private void HandleAnyDisorderTriggered(EnemyAgent source, AnomalyProcResult proc)
+        {
+            if (player == null || player.Resonia == null) return;
+            if (player.Resonia.TotalDisorderHealHp > 0)
+            {
+                player.Heal(player.Resonia.TotalDisorderHealHp);
+            }
+            // Anomaly 4-piece core awakening spreads anomaly buildup to surrounding enemies
+            if (player.Resonia.IsAwakened(ResoniaCategory.Anomaly) && source != null && enemyManager != null)
+            {
+                Vector3 center = source.transform.position;
+                var list = enemyManager.ActiveEnemies;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    EnemyAgent other = list[i];
+                    if (other == source || other.IsDead || other.IsFriendlyKind) continue;
+                    if ((other.transform.position - center).sqrMagnitude <= 16f)
+                    {
+                        other.Anomaly.AddBuildup(proc.Element, 50f, player.Stats.GetByKey("anomaly_mastery"));
+                    }
+                }
+            }
+        }
+
+        public void ChooseResoniaCard(int index)
+        {
+            if (index < 0 || index >= _pendingResoniaChoices.Count) return;
+            ResoniaCard picked = _pendingResoniaChoices[index];
+            _pendingResoniaChoices.Clear();
+            player?.AcquireResonia(picked);
+            AudioManager.Instance?.Play(SfxKind.ChestOpen, 0.50f);
+            if (player != null)
+            {
+                FloatingTextManager.Instance?.SpawnText(player.transform.position + Vector3.up * 0.9f, $"获得鸣徽: {picked.Title}", ResoniaWallet.GetCategoryColor(picked.Category), isBig: true);
+            }
         }
 
         private void Start()
@@ -593,12 +636,18 @@ namespace BizarreBrigade.Gameplay
             bool isBlackMarket = ForceNextBlackMarket || (StateMachine.CurrentWave >= 2 && Random.value < 0.35f);
             ForceNextBlackMarket = false;
             Shop.OnNewWaveShopOpened(idx => companionManager.GenerateRandomOffer(idx, isBlackMarket), isBlackMarket);
+            _pendingResoniaChoices.Clear();
+            if (!IsTrainingMode && player != null)
+            {
+                _pendingResoniaChoices.AddRange(player.Resonia.RollChoices(3));
+            }
 
             shopArena?.SetVisible(true);
         }
 
         public void ContinueToNextWave()
         {
+            _pendingResoniaChoices.Clear();
             shopArena?.SetVisible(false);
             _bossSpawnedThisWave = false;
             _elitesSpawnedThisWave = false;

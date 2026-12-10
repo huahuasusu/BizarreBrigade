@@ -619,5 +619,76 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator P3_StarMergeAnomalyDisorder_And_ResoniaWorkCleanly()
+        {
+            var root = new GameObject("TestP3Root");
+            root.AddComponent<SpriteRenderer>();
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+            var shop = new ShopLogic(initialGold: 200);
+
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            // 1. 3-into-1 Companion Merge even at 6/6 cap (TC-21)
+            for (int i = 0; i < 4; i++) compMgr.SpawnStarterCompanion("comp_fox");
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            Assert.AreEqual(4, compMgr.Companions.Count); // 3 foxes already merged into 1x 2-star + 1x 1-star + 2 primitives = 4
+            Assert.IsTrue(compMgr.CanMergeCompanionWhenFull("comp_primitive"));
+
+            // Fill remaining 2 slots up to 6/6 max, then buy 3rd comp_primitive through ShopLogic
+            compMgr.SpawnStarterCompanion("comp_cat");
+            compMgr.SpawnStarterCompanion("comp_tv");
+            Assert.AreEqual(6, compMgr.Companions.Count);
+
+            shop.SetSlot(0, new ShopOffer("comp_primitive", "丛林人", 15, isCompanion: true));
+            var buyRes = shop.TryPurchase(0, 0f, compMgr.Companions.Count, 6, player.CurrentHP, player.Stats.GetInt(StatType.MaxHP), out _, out _, currentWave: 1, canMergeExistingCompanion: compMgr.CanMergeCompanionWhenFull("comp_primitive"));
+            Assert.AreEqual(ShopPurchaseResult.Success, buyRes);
+            compMgr.ApplyPurchasedOffer(shop.GetSlot(0));
+            Assert.AreEqual(4, compMgr.Companions.Count);
+
+            // 2. Elemental Anomaly + Disorder triggers cleanly on live enemy
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 500, speed: 0.1f, contactDmg: 2f, immediate: true, forcePersonality: UnitPersonality.Steady));
+            var target = enemyMgr.ActiveEnemies[0];
+            target.ApplyElementalBuildup(ElementType.Fire, 100f);
+            Assert.IsTrue(target.Anomaly.IsBurning);
+
+            bool disorderFired = false;
+            void OnDisorder(EnemyAgent e, AnomalyProcResult p) { if (p.TriggeredDisorder) disorderFired = true; }
+            EnemyAgent.OnAnyDisorderTriggered += OnDisorder;
+            try
+            {
+                target.ApplyElementalBuildup(ElementType.Ether, 100f);
+                Assert.IsTrue(disorderFired);
+                Assert.Less(target.CurrentHP, 500);
+            }
+            finally
+            {
+                EnemyAgent.OnAnyDisorderTriggered -= OnDisorder;
+            }
+
+            // 3. Resonia 3-choose-1 roll & 4-piece awakening
+            var choices = player.Resonia.RollChoices(3);
+            Assert.AreEqual(3, choices.Count);
+            player.AcquireResonia(choices[0]);
+            Assert.AreEqual(1, player.Resonia.OwnedCards.Count);
+
+            yield return null;
+            enemyMgr.ClearAll(dropLoot: false);
+            projMgr.ClearAll();
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

@@ -42,6 +42,8 @@ namespace BizarreBrigade.Gameplay
         public bool HasCounterShotReady => _counterShotReady;
         public ActionCombatClock CombatClock { get; set; }
         public LoneWolfSummary CurrentLoneWolfBonus { get; private set; }
+        public ResoniaWallet Resonia { get; private set; } = new ResoniaWallet();
+        public float AnomalyBuildupMultiplier => 1f + (Resonia != null ? Resonia.TotalAnomalyBuildupBonus : 0f);
         public Func<bool> IsPointerBlockedByUI { get; set; }
 
         public event Action<int, int> OnHPChanged;
@@ -78,6 +80,7 @@ namespace BizarreBrigade.Gameplay
         private float _locomotionRotZ;
         private Vector3 _locomotionScale = Vector3.one;
         private readonly object _loneWolfModifierSource = new object();
+        private readonly object _resoniaModifierSource = new object();
         private SpriteRenderer _sr;
         private MaterialPropertyBlock _mpb;
         private Material _hitFlashMat;
@@ -109,6 +112,8 @@ namespace BizarreBrigade.Gameplay
             CleanupBoundModules();
             Stats.UnlockStat(StatType.MoveSpeed);
             Stats.RemoveModifiersFromSource(this);
+            Stats.RemoveModifiersFromSource(_resoniaModifierSource);
+            Resonia = new ResoniaWallet();
             DisableAutoAttack = false;
             ShareStatsToCompanions = false;
 
@@ -348,6 +353,18 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
+        public void AcquireResonia(ResoniaCard card)
+        {
+            if (card == null) return;
+            Resonia.Acquire(card);
+            if (card.DamagePct != 0f) Stats.AddModifier(new StatModifier(StatType.DamagePct, ModifierType.Flat, card.DamagePct, _resoniaModifierSource));
+            if (card.CritRate != 0f) Stats.AddModifier(new StatModifier(StatType.CritRate, ModifierType.Flat, card.CritRate, _resoniaModifierSource));
+            if (card.CritDamage != 0f) Stats.AddModifier(new StatModifier(StatType.CritDamage, ModifierType.Flat, card.CritDamage, _resoniaModifierSource));
+            if (card.AttackSpeed != 0f) Stats.AddModifier(new StatModifier(StatType.AttackSpeed, ModifierType.Flat, card.AttackSpeed, _resoniaModifierSource));
+            if (card.DazeEfficiency != 0f) Stats.AddStatModifierByKey("daze_efficiency", ModifierType.Flat, card.DazeEfficiency, _resoniaModifierSource);
+            if (card.AnomalyMastery != 0f) Stats.AddStatModifierByKey("anomaly_mastery", ModifierType.Flat, card.AnomalyMastery, _resoniaModifierSource);
+        }
+
         public void ApplyLoneWolfModifiers(int maxCompanions, int activeCompanions)
         {
             Stats.RemoveModifiersFromSource(_loneWolfModifierSource);
@@ -446,7 +463,8 @@ namespace BizarreBrigade.Gameplay
         {
             if (_enemyManager == null || CombatClock == null) return false;
             if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.8f)) return false;
-            if (!CombatClock.TryTriggerBulletTime(duration: 1.2f, enemyScale: 0.35f, cooldown: 4.0f)) return false;
+            float btDuration = 1.2f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
+            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.35f, cooldown: 4.0f)) return false;
 
             _counterShotReady = true;
             VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
@@ -484,7 +502,7 @@ namespace BizarreBrigade.Gameplay
             EnemyAgent parried = _enemyManager.FindNearestYellowParryTarget(transform.position, 3.8f);
             if (parried == null) return false;
 
-            float dazeAmount = parried.IsBoss ? 48f : 65f;
+            float dazeAmount = (parried.IsBoss ? 48f : 65f) * (1f + Stats.GetByKey("daze_efficiency"));
             _enemyManager.InterruptEnemyFromParry(parried, dazeAmount);
             CombatClock?.TriggerHitstop(0.095f);
 

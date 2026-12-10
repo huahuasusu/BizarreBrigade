@@ -212,7 +212,8 @@ namespace BizarreBrigade.Core
             int maxHP,
             out int hpCost,
             out int maxHpCost,
-            int currentWave = 1)
+            int currentWave = 1,
+            bool canMergeExistingCompanion = false)
         {
             hpCost = 0;
             maxHpCost = 0;
@@ -222,7 +223,7 @@ namespace BizarreBrigade.Core
             var offer = _slots[index];
             if (offer == null || offer.IsPurchased) return ShopPurchaseResult.SlotEmpty;
 
-            if (offer.IsCompanion && currentCompanions >= maxCompanions)
+            if (offer.IsCompanion && currentCompanions >= maxCompanions && !canMergeExistingCompanion)
             {
                 return ShopPurchaseResult.BrigadeFull;
             }

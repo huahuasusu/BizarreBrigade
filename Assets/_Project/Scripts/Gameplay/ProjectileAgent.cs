@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using BizarreBrigade.Core;
 using UnityEngine;
 
 namespace BizarreBrigade.Gameplay
@@ -12,11 +13,25 @@ namespace BizarreBrigade.Gameplay
         public float CritDamage { get; private set; }
         public int RemainingPierce { get; private set; }
         public bool AppliesSlow { get; private set; }
+        public ElementType Element { get; private set; } = ElementType.Physical;
+        public float AnomalyBuildup { get; private set; }
+        public float AnomalyProficiency { get; private set; }
         public float LifeTimer { get; set; }
 
         private readonly HashSet<int> _hitIds = new HashSet<int>();
 
-        public void ResetState(Vector2 dir, float rawDmg, float critRate, float critDmg, int pierce, bool appliesSlow = false, float lifetime = 2.5f, float speed = 14f)
+        public void ResetState(
+            Vector2 dir,
+            float rawDmg,
+            float critRate,
+            float critDmg,
+            int pierce,
+            bool appliesSlow = false,
+            float lifetime = 2.5f,
+            float speed = 14f,
+            ElementType element = ElementType.Physical,
+            float anomalyBuildup = 0f,
+            float anomalyProficiency = 0f)
         {
             Direction = dir.normalized;
             Speed = speed;
@@ -25,6 +40,9 @@ namespace BizarreBrigade.Gameplay
             CritDamage = critDmg;
             RemainingPierce = pierce;
             AppliesSlow = appliesSlow;
+            Element = element;
+            AnomalyBuildup = anomalyBuildup;
+            AnomalyProficiency = anomalyProficiency;
             LifeTimer = lifetime;
             _hitIds.Clear();
         }
