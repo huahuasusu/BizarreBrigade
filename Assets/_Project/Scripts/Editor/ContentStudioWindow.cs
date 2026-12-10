@@ -1,41 +1,59 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using BizarreBrigade.Core;
 using BizarreBrigade.Gameplay;
+using BizarreBrigade.Gameplay.Modules;
 using UnityEditor;
 using UnityEngine;
 
 namespace BizarreBrigade.Editor
 {
     /// <summary>
-    /// Template-driven Content Authoring Studio for Companions, Enemies, Items, and Waves.
-    /// Eliminates raw JSON hand-editing, previews wave stat curves live, and enforces QA validation on save.
+    /// High-freedom Modular Content Authoring Studio:
+    /// - Visual authoring for Characters, Companions, Enemies, Items, Waves, Custom Currencies, and Custom Stats.
+    /// - Reflection-driven Behavior Module slot editor (auto-discovers all [AbilityModule] classes).
+    /// - One-click C# AbilityModule script scaffolder for instant zero-boilerplate expansion.
     /// </summary>
     public sealed class ContentStudioWindow : EditorWindow
     {
-        private enum StudioTab { Companions, Enemies, Items, Waves }
+        private enum StudioTab { Characters, Companions, Enemies, Items, Waves, RegistryAndCode }
 
-        private StudioTab _tab = StudioTab.Companions;
+        private StudioTab _tab = StudioTab.Characters;
+        private readonly List<CharacterConfigDto> _characters = new List<CharacterConfigDto>();
         private readonly List<CompanionConfigDto> _companions = new List<CompanionConfigDto>();
         private readonly List<ItemConfigDto> _items = new List<ItemConfigDto>();
         private readonly List<EnemyConfigDto> _enemies = new List<EnemyConfigDto>();
         private readonly List<WaveConfigDto> _waves = new List<WaveConfigDto>();
+        private readonly List<CurrencyConfigDto> _currencies = new List<CurrencyConfigDto>();
+        private readonly List<StatConfigDto> _customStats = new List<StatConfigDto>();
 
+        private int _selectedCharIdx;
         private int _selectedCompanionIdx;
         private int _selectedEnemyIdx;
         private int _selectedItemIdx;
         private int _selectedWaveIdx;
+        private int _addModulePickerIdx;
         private Vector2 _listScroll;
         private Vector2 _detailScroll;
-        private string _statusMessage = "就绪：可从左侧模板一键生成新角色、怪物或遗物。";
+        private string _statusMessage = "就绪：支持自由新增基础货币、特化属性、角色与可插拔行为积木。";
         private MessageType _statusType = MessageType.Info;
+
+        // C# Module Scaffolder fields
+        private string _scaffClassName = "CustomPulseModule";
+        private string _scaffModuleId = "custom_pulse";
+        private string _scaffDisplayName = "自定义脉冲";
+        private ModuleCategory _scaffCategory = ModuleCategory.Attack;
+        private string _scaffParamKey = "power";
+        private string _scaffParamLabel = "效果强度";
+        private float _scaffParamDefault = 1.5f;
 
         [MenuItem("BizarreBrigade/Tools/模板化内容工坊 (Content Studio)")]
         public static void OpenStudio()
         {
             var win = GetWindow<ContentStudioWindow>("Content Studio");
-            win.minSize = new Vector2(860f, 560f);
+            win.minSize = new Vector2(920f, 600f);
             win.LoadConfigs();
             win.Show();
         }
@@ -45,8 +63,11 @@ namespace BizarreBrigade.Editor
         private void LoadConfigs()
         {
             ConfigDatabase.ClearCache();
+            AbilityModuleRegistry.Refresh();
             var db = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
 
+            _characters.Clear();
+            _characters.AddRange(db.Characters);
             _companions.Clear();
             _companions.AddRange(db.Companions);
             _items.Clear();
@@ -55,7 +76,12 @@ namespace BizarreBrigade.Editor
             _enemies.AddRange(db.Enemies);
             _waves.Clear();
             _waves.AddRange(db.Waves);
+            _currencies.Clear();
+            _currencies.AddRange(db.Currencies);
+            _customStats.Clear();
+            _customStats.AddRange(db.CustomStats);
 
+            _selectedCharIdx = Mathf.Clamp(_selectedCharIdx, 0, Mathf.Max(0, _characters.Count - 1));
             _selectedCompanionIdx = Mathf.Clamp(_selectedCompanionIdx, 0, Mathf.Max(0, _companions.Count - 1));
             _selectedEnemyIdx = Mathf.Clamp(_selectedEnemyIdx, 0, Mathf.Max(0, _enemies.Count - 1));
             _selectedItemIdx = Mathf.Clamp(_selectedItemIdx, 0, Mathf.Max(0, _items.Count - 1));
@@ -64,13 +90,16 @@ namespace BizarreBrigade.Editor
 
         private void SaveAndValidate()
         {
-            ConfigDatabase.SaveAll(ConfigDatabase.DefaultConfigDirectory, _companions, _items, _enemies, _waves);
+            ConfigDatabase.SaveAll(
+                ConfigDatabase.DefaultConfigDirectory,
+                _companions, _items, _enemies, _waves,
+                _characters, _currencies, _customStats);
             AssetDatabase.Refresh();
 
             if (ConfigValidatorWindow.RunAllChecks(out var errors, out var passes))
             {
                 _statusType = MessageType.Info;
-                _statusMessage = $"保存成功！已通过全部 {passes.Count} 项 QA 校验（旅伴 {_companions.Count} | 怪物 {_enemies.Count} | 遗物 {_items.Count}）。";
+                _statusMessage = $"保存成功！通过全部 {passes.Count} 项 QA 校验（主角 {_characters.Count} | 旅伴 {_companions.Count} | 货币 {_currencies.Count} | 特化属性 {_customStats.Count} | 积木 {AbilityModuleRegistry.All.Count}）。";
             }
             else
             {
@@ -87,10 +116,12 @@ namespace BizarreBrigade.Editor
             EditorGUILayout.BeginHorizontal();
             switch (_tab)
             {
+                case StudioTab.Characters: DrawCharactersTab(); break;
                 case StudioTab.Companions: DrawCompanionsTab(); break;
                 case StudioTab.Enemies: DrawEnemiesTab(); break;
                 case StudioTab.Items: DrawItemsTab(); break;
                 case StudioTab.Waves: DrawWavesTab(); break;
+                case StudioTab.RegistryAndCode: DrawRegistryAndScaffolderTab(); break;
             }
             EditorGUILayout.EndHorizontal();
         }
@@ -98,19 +129,90 @@ namespace BizarreBrigade.Editor
         private void DrawTopToolbar()
         {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            _tab = (StudioTab)GUILayout.Toolbar((int)_tab, new[] { "旅伴开发模板", "怪物开发模板", "遗物道具模板", "波次配置表" }, EditorStyles.toolbarButton);
+            _tab = (StudioTab)GUILayout.Toolbar((int)_tab,
+                new[] { "主角工坊", "旅伴积木", "怪物工坊", "遗物词条", "波次配置", "货币/属性/脚本生成" },
+                EditorStyles.toolbarButton);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("重新读取 (Reload)", EditorStyles.toolbarButton, GUILayout.Width(130)))
+            if (GUILayout.Button("重新读取", EditorStyles.toolbarButton, GUILayout.Width(80)))
             {
                 LoadConfigs();
                 _statusType = MessageType.Info;
-                _statusMessage = "已从 StreamingAssets/Configs 重新载入最新配置。";
+                _statusMessage = "已重新载入全部 JSON 注册表并刷新反射模块列表。";
             }
-            if (GUILayout.Button("保存并执行 QA 校验", EditorStyles.toolbarButton, GUILayout.Width(160)))
+            if (GUILayout.Button("保存并执行 QA 校验", EditorStyles.toolbarButton, GUILayout.Width(150)))
             {
                 SaveAndValidate();
             }
             EditorGUILayout.EndHorizontal();
+        }
+
+        // --- TAB 0: CHARACTERS ---
+        private void DrawCharactersTab()
+        {
+            DrawLeftListPane(
+                _characters.Select(ch => $"{ch.displayName} ({ch.id})").ToList(),
+                ref _selectedCharIdx,
+                () =>
+                {
+                    if (GUILayout.Button("+ 模块化新主角模板", GUILayout.Height(24))) CreateCharacterTemplate("modular");
+                    if (GUILayout.Button("+ 孤狼动作特化模板", GUILayout.Height(24))) CreateCharacterTemplate("solo");
+                });
+
+            _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
+            if (_selectedCharIdx >= 0 && _selectedCharIdx < _characters.Count)
+            {
+                var ch = _characters[_selectedCharIdx];
+                DrawSpritePreview(ch.spriteKind);
+                ch.id = EditorGUILayout.TextField("唯一 ID", ch.id);
+                ch.displayName = EditorGUILayout.TextField("角色名称", ch.displayName);
+                EditorGUILayout.LabelField("流派简介");
+                ch.subtitle = EditorGUILayout.TextArea(ch.subtitle, GUILayout.Height(38));
+                ch.spriteKind = DrawEnumDropdown("像素外观", ch.spriteKind, PixelSpriteKind.Hero).ToString();
+                ch.colorHex = DrawColorHexField("主题色", ch.colorHex);
+                ch.disableAutoAttack = EditorGUILayout.Toggle("禁用默认普攻", ch.disableAutoAttack);
+                ch.shareStatsToCompanions = EditorGUILayout.Toggle("属性共享给旅伴", ch.shareStatsToCompanions);
+                if (ch.shareStatsToCompanions) ch.shareRatio = EditorGUILayout.Slider("共享比例", ch.shareRatio, 0f, 1.5f);
+                ch.starterCompanionId = EditorGUILayout.TextField("开局赠送旅伴 ID (可空)", ch.starterCompanionId);
+
+                EditorGUILayout.Space(6);
+                ch.lockedStats = DrawModifierListEditor("锁定属性 (如袋袋锁 MoveSpeed = 0)", ch.lockedStats);
+                EditorGUILayout.Space(6);
+                ch.modifiers = DrawModifierListEditor("初始属性加成 (含自定义特化属性)", ch.modifiers);
+                EditorGUILayout.Space(6);
+                ch.modules = DrawModulesSlotEditor(ch.modules);
+
+                GUILayout.Space(12);
+                DrawDeleteButton("删除当前主角", () => _characters.RemoveAt(_selectedCharIdx), ref _selectedCharIdx, _characters.Count);
+            }
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void CreateCharacterTemplate(string kind)
+        {
+            string idx = (_characters.Count + 1).ToString();
+            var dto = kind == "solo"
+                ? new CharacterConfigDto
+                {
+                    id = $"SoloHero_{idx}", displayName = $"孤狼试炼者_{idx}",
+                    subtitle = "高机动动作向 · 每杀怪永久叠加特化属性", spriteKind = "Hero", colorHex = "#FF6B6B",
+                    lockedStats = Array.Empty<ItemModifierDto>(),
+                    modifiers = new[]
+                    {
+                        new ItemModifierDto { stat = "MoveSpeed", type = "Percent", value = 0.2f },
+                        new ItemModifierDto { stat = "CritRate", type = "Percent", value = 0.15f }
+                    },
+                    modules = new[] { AbilityModuleRegistry.CreateDefaultConfig("on_kill_stack") }
+                }
+                : new CharacterConfigDto
+                {
+                    id = $"CustomHero_{idx}", displayName = $"自定义主角_{idx}",
+                    subtitle = "自由拼装专属攻击与被动积木", spriteKind = "Hero", colorHex = "#4CE0FF",
+                    lockedStats = Array.Empty<ItemModifierDto>(),
+                    modifiers = new[] { new ItemModifierDto { stat = "anomaly_mastery", type = "Percent", value = 0.25f } },
+                    modules = new[] { AbilityModuleRegistry.CreateDefaultConfig("fan_spread") }
+                };
+            _characters.Add(dto);
+            _selectedCharIdx = _characters.Count - 1;
         }
 
         // --- TAB 1: COMPANIONS ---
@@ -122,8 +224,8 @@ namespace BizarreBrigade.Editor
                 () =>
                 {
                     if (GUILayout.Button("+ 近战旋风剑士模板", GUILayout.Height(24))) CreateCompanionFromTemplate("melee");
-                    if (GUILayout.Button("+ 远程螺旋法师模板", GUILayout.Height(24))) CreateCompanionFromTemplate("ranged");
-                    if (GUILayout.Button("+ 经济辅助产金模板", GUILayout.Height(24))) CreateCompanionFromTemplate("economy");
+                    if (GUILayout.Button("+ 远程连锁闪电模板", GUILayout.Height(24))) CreateCompanionFromTemplate("lightning");
+                    if (GUILayout.Button("+ 经济产自定义币模板", GUILayout.Height(24))) CreateCompanionFromTemplate("economy");
                     if (GUILayout.Button("+ 黑市钻石限定模板", GUILayout.Height(24))) CreateCompanionFromTemplate("blackmarket");
                 });
 
@@ -139,18 +241,22 @@ namespace BizarreBrigade.Editor
                 c.description = EditorGUILayout.TextArea(c.description, GUILayout.Height(46));
 
                 c.element = DrawEnumDropdown("元素属性 (ZZZ五系)", c.element, ElementType.Physical).ToString();
-                c.launchEffect = DrawEnumDropdown("敲飞过载技", c.launchEffect, LaunchEffectType.WhirlwindSlash).ToString();
+                c.launchEffect = DrawEnumDropdown("默认敲飞技 (无敲飞积木时兜底)", c.launchEffect, LaunchEffectType.WhirlwindSlash).ToString();
                 c.spriteKind = DrawEnumDropdown("像素精灵图", c.spriteKind, PixelSpriteKind.CompJungle).ToString();
-                c.currency = DrawEnumDropdown("购买货币", c.currency, CurrencyType.Gold).ToString();
+                c.currencyId = DrawCurrencyDropdown("购买货币 (含自定义货币)", c.EffectiveCurrencyId);
+                c.currency = ShopLogic.ToCurrencyType(c.currencyId).ToString();
                 c.isBlackMarket = EditorGUILayout.Toggle("黑市专属", c.isBlackMarket);
                 c.basePrice = EditorGUILayout.IntField("基础价格", c.basePrice);
                 c.colorHex = DrawColorHexField("主题色", c.colorHex);
 
-                c.isRanged = EditorGUILayout.Toggle("是否远程攻击", c.isRanged);
+                c.isRanged = EditorGUILayout.Toggle("远程走位倾向 (true=风筝)", c.isRanged);
                 c.baseDamage = EditorGUILayout.FloatField("基础伤害", c.baseDamage);
                 c.baseCooldown = EditorGUILayout.FloatField("攻击冷却 (秒)", c.baseCooldown);
 
                 DrawTagCheckboxes(c);
+                EditorGUILayout.Space(6);
+                c.modules = DrawModulesSlotEditor(c.modules);
+
                 GUILayout.Space(12);
                 DrawDeleteButton("删除当前旅伴", () => _companions.RemoveAt(_selectedCompanionIdx), ref _selectedCompanionIdx, _companions.Count);
             }
@@ -162,33 +268,53 @@ namespace BizarreBrigade.Editor
             string suffix = (_companions.Count + 1).ToString();
             var dto = kind switch
             {
-                "ranged" => new CompanionConfigDto
+                "lightning" => new CompanionConfigDto
                 {
-                    id = $"comp_mage_{suffix}", displayName = $"新远程法师_{suffix}",
-                    description = "[灵能] 新建远程模板\n敲飞后旋转发射螺旋弹幕", basePrice = 22, colorHex = "#9966FF",
-                    tags = new[] { "Psychic" }, element = "Ether", baseDamage = 8f, baseCooldown = 0.95f,
-                    isRanged = true, launchEffect = "ArcaneNova", spriteKind = "CompFox", currency = "Gold", isBlackMarket = false
+                    id = $"comp_thunder_{suffix}", displayName = $"闪电法灵_{suffix}",
+                    description = "[灵能] 攻击发射连锁闪电\n敲飞释放螺旋弹幕", basePrice = 24, colorHex = "#66D9FF",
+                    tags = new[] { "Psychic" }, element = "Electric", baseDamage = 9f, baseCooldown = 1.0f,
+                    isRanged = true, launchEffect = "ArcaneNova", spriteKind = "CompFox",
+                    currency = "Gold", currencyId = "gold", isBlackMarket = false,
+                    modules = new[] { AbilityModuleRegistry.CreateDefaultConfig("chain_lightning") }
                 },
                 "economy" => new CompanionConfigDto
                 {
-                    id = $"comp_eco_{suffix}", displayName = $"新产金辅助_{suffix}",
-                    description = "[经济系] 新建产金辅助模板\n每波提供额外金币收益", basePrice = 20, colorHex = "#59D9BF",
+                    id = $"comp_void_miner_{suffix}", displayName = $"晶核矿工_{suffix}",
+                    description = "[经济系] 每 8 秒掉落 1 颗空洞晶核", basePrice = 22, colorHex = "#C86BFF",
                     tags = new[] { "Economy" }, element = "Electric", baseDamage = 8f, baseCooldown = 99f,
-                    isRanged = false, launchEffect = "StandardBump", spriteKind = "CompTV", currency = "Gold", isBlackMarket = false
+                    isRanged = false, launchEffect = "StandardBump", spriteKind = "CompTV",
+                    currency = "Gold", currencyId = "gold", isBlackMarket = false,
+                    modules = new[]
+                    {
+                        new AbilityModuleConfigDto
+                        {
+                            moduleId = "periodic_drop_currency",
+                            parameters = new[]
+                            {
+                                new ModuleParamDto { key = "interval", value = 8f, textValue = "" },
+                                new ModuleParamDto { key = "amount", value = 1f, textValue = "" },
+                                new ModuleParamDto { key = "currencyId", value = 0f, textValue = "void_token" }
+                            }
+                        }
+                    }
                 },
                 "blackmarket" => new CompanionConfigDto
                 {
                     id = $"bm_unit_{suffix}", displayName = $"新黑市旅伴_{suffix}",
-                    description = "[黑市/深渊] 钻石限定强力单位", basePrice = 2, colorHex = "#8C38D9",
+                    description = "[黑市/深渊] 晶核或钻石兑换强力单位", basePrice = 2, colorHex = "#8C38D9",
                     tags = new[] { "Psychic", "Curse" }, element = "Ether", baseDamage = 15f, baseCooldown = 0.8f,
-                    isRanged = false, launchEffect = "WhirlwindSlash", spriteKind = "CompShadow", currency = "Diamond", isBlackMarket = true
+                    isRanged = false, launchEffect = "WhirlwindSlash", spriteKind = "CompShadow",
+                    currency = "Diamond", currencyId = "diamond", isBlackMarket = true,
+                    modules = new[] { AbilityModuleRegistry.CreateDefaultConfig("piercing_laser") }
                 },
                 _ => new CompanionConfigDto
                 {
                     id = $"comp_warrior_{suffix}", displayName = $"新近战剑士_{suffix}",
-                    description = "[原始人/剑士] 新建近战模板\n敲飞后高速旋风斩", basePrice = 18, colorHex = "#F28C40",
+                    description = "[原始人/剑士] 近战模板 + 敲飞旋风斩", basePrice = 18, colorHex = "#F28C40",
                     tags = new[] { "Primitive", "Blade" }, element = "Physical", baseDamage = 11f, baseCooldown = 1.0f,
-                    isRanged = false, launchEffect = "WhirlwindSlash", spriteKind = "CompJungle", currency = "Gold", isBlackMarket = false
+                    isRanged = false, launchEffect = "WhirlwindSlash", spriteKind = "CompJungle",
+                    currency = "Gold", currencyId = "gold", isBlackMarket = false,
+                    modules = new[] { AbilityModuleRegistry.CreateDefaultConfig("melee_cleave") }
                 }
             };
             _companions.Add(dto);
@@ -223,13 +349,13 @@ namespace BizarreBrigade.Editor
 
                 EditorGUILayout.Space(6);
                 EditorGUILayout.LabelField("波次成长公式参数", EditorStyles.boldLabel);
-                e.hpBase = EditorGUILayout.FloatField("基础血量 (hpBase)", e.hpBase);
-                e.hpPerWave = EditorGUILayout.FloatField("每波线性增长 (hpPerWave)", e.hpPerWave);
-                e.hpPerWaveSq = EditorGUILayout.FloatField("每波平方增长 (hpPerWaveSq)", e.hpPerWaveSq);
+                e.hpBase = EditorGUILayout.FloatField("基础血量", e.hpBase);
+                e.hpPerWave = EditorGUILayout.FloatField("线性成长", e.hpPerWave);
+                e.hpPerWaveSq = EditorGUILayout.FloatField("平方成长", e.hpPerWaveSq);
                 e.speedBase = EditorGUILayout.FloatField("基础移速", e.speedBase);
-                e.speedPerWave = EditorGUILayout.FloatField("每波移速增长", e.speedPerWave);
+                e.speedPerWave = EditorGUILayout.FloatField("波次移速成长", e.speedPerWave);
                 e.contactDamageBase = EditorGUILayout.FloatField("基础碰撞伤", e.contactDamageBase);
-                e.contactDamagePerWave = EditorGUILayout.FloatField("每波伤害增长", e.contactDamagePerWave);
+                e.contactDamagePerWave = EditorGUILayout.FloatField("波次伤害成长", e.contactDamagePerWave);
 
                 EditorGUILayout.HelpBox(
                     $"【实时曲线预览】  Wave 1: {e.EvaluateHP(1)} HP / 伤 {e.EvaluateContactDamage(1):F1}   |   " +
@@ -237,18 +363,16 @@ namespace BizarreBrigade.Editor
                     $"Wave 10: {e.EvaluateHP(10)} HP / 伤 {e.EvaluateContactDamage(10):F1}",
                     MessageType.None);
 
-                EditorGUILayout.Space(6);
-                EditorGUILayout.LabelField("机制与掉落参数", EditorStyles.boldLabel);
                 e.radius = EditorGUILayout.FloatField("碰撞半径", e.radius);
                 e.scale = EditorGUILayout.FloatField("渲染缩放", e.scale);
-                e.maxDaze = EditorGUILayout.FloatField("失衡上限 (V2失衡条)", e.maxDaze);
+                e.maxDaze = EditorGUILayout.FloatField("失衡上限", e.maxDaze);
                 e.frontDamageReduction = EditorGUILayout.Slider("正面护盾减伤", e.frontDamageReduction, 0f, 0.9f);
-                e.attackCooldown = EditorGUILayout.FloatField("技能/读条冷却 (秒)", e.attackCooldown);
-                e.projectileSpeed = EditorGUILayout.FloatField("弹速 / 冲锋速 / 爆圈半径", e.projectileSpeed);
+                e.attackCooldown = EditorGUILayout.FloatField("技能/读条冷却", e.attackCooldown);
+                e.projectileSpeed = EditorGUILayout.FloatField("弹速/冲锋速/爆圈", e.projectileSpeed);
                 e.minWave = EditorGUILayout.IntField("最早出现波次", e.minWave);
-                e.spawnWeight = EditorGUILayout.IntField("随机刷怪权重 (0=仅脚本刷)", e.spawnWeight);
+                e.spawnWeight = EditorGUILayout.IntField("刷怪权重", e.spawnWeight);
                 e.rewardScore = EditorGUILayout.IntField("击杀得分", e.rewardScore);
-                e.bountyDiamonds = EditorGUILayout.IntField("必掉悬赏钻石数", e.bountyDiamonds);
+                e.bountyDiamonds = EditorGUILayout.IntField("悬赏钻石数", e.bountyDiamonds);
 
                 DrawWaveMembershipToggles(e.id);
                 GUILayout.Space(12);
@@ -312,7 +436,7 @@ namespace BizarreBrigade.Editor
                 () =>
                 {
                     if (GUILayout.Button("+ 常规遗物模板", GUILayout.Height(24))) CreateItemFromTemplate(false);
-                    if (GUILayout.Button("+ 黑市献祭模板", GUILayout.Height(24))) CreateItemFromTemplate(true);
+                    if (GUILayout.Button("+ 黑市/自定义币遗物模板", GUILayout.Height(24))) CreateItemFromTemplate(true);
                 });
 
             _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
@@ -326,32 +450,14 @@ namespace BizarreBrigade.Editor
                 EditorGUILayout.LabelField("效果描述");
                 item.description = EditorGUILayout.TextArea(item.description, GUILayout.Height(40));
                 item.spriteKind = DrawEnumDropdown("像素图标", item.spriteKind, PixelSpriteKind.ItemBadge).ToString();
-                item.currency = DrawEnumDropdown("购买货币", item.currency, CurrencyType.Gold).ToString();
+                item.currencyId = DrawCurrencyDropdown("购买货币 (含自定义货币)", item.EffectiveCurrencyId);
+                item.currency = ShopLogic.ToCurrencyType(item.currencyId).ToString();
                 item.isBlackMarket = EditorGUILayout.Toggle("黑市专属", item.isBlackMarket);
                 item.basePrice = EditorGUILayout.IntField("基础价格", item.basePrice);
                 item.colorHex = DrawColorHexField("主题色", item.colorHex);
 
                 EditorGUILayout.Space(8);
-                EditorGUILayout.LabelField("属性词条列表 (StatModifiers)", EditorStyles.boldLabel);
-                var modList = item.modifiers != null ? new List<ItemModifierDto>(item.modifiers) : new List<ItemModifierDto>();
-                for (int m = 0; m < modList.Count; m++)
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    modList[m].stat = DrawEnumDropdown(GUIContent.none, modList[m].stat, StatType.DamagePct).ToString();
-                    modList[m].type = DrawEnumDropdown(GUIContent.none, modList[m].type, ModifierType.Percent).ToString();
-                    modList[m].value = EditorGUILayout.FloatField(modList[m].value, GUILayout.Width(70));
-                    if (GUILayout.Button("删", GUILayout.Width(32)))
-                    {
-                        modList.RemoveAt(m);
-                        m--;
-                    }
-                    EditorGUILayout.EndHorizontal();
-                }
-                if (GUILayout.Button("+ 添加一条属性词条", GUILayout.Height(24)))
-                {
-                    modList.Add(new ItemModifierDto { stat = "DamagePct", type = "Percent", value = 0.15f });
-                }
-                item.modifiers = modList.ToArray();
+                item.modifiers = DrawModifierListEditor("属性词条列表 (内置 + 自定义特化属性)", item.modifiers);
 
                 GUILayout.Space(12);
                 DrawDeleteButton("删除当前遗物", () => _items.RemoveAt(_selectedItemIdx), ref _selectedItemIdx, _items.Count);
@@ -366,16 +472,20 @@ namespace BizarreBrigade.Editor
                 ? new ItemConfigDto
                 {
                     id = $"bm_relic_{suffix}", displayName = $"新黑市遗物_{suffix}",
-                    description = "[黑市献祭] 高回报词条 · 永久扣生命上限", basePrice = 2,
-                    colorHex = "#D93355", spriteKind = "ItemDemonPact", currency = "MaxHP", isBlackMarket = true,
-                    modifiers = new[] { new ItemModifierDto { stat = "DamagePct", type = "Percent", value = 0.30f } }
+                    description = "[黑市] 使用空洞晶核/钻石购买的高回报遗物", basePrice = 2,
+                    colorHex = "#C86BFF", spriteKind = "ItemDemonPact", currency = "Custom", currencyId = "void_token", isBlackMarket = true,
+                    modifiers = new[] { new ItemModifierDto { stat = "anomaly_mastery", type = "Percent", value = 0.35f } }
                 }
                 : new ItemConfigDto
                 {
                     id = $"item_relic_{suffix}", displayName = $"新遗物_{suffix}",
-                    description = "伤害 +15%\n暴击 +5%", basePrice = 20,
-                    colorHex = "#F28C40", spriteKind = "ItemBadge", currency = "Gold", isBlackMarket = false,
-                    modifiers = new[] { new ItemModifierDto { stat = "DamagePct", type = "Percent", value = 0.15f } }
+                    description = "伤害 +15%\n异常精通 +15%", basePrice = 20,
+                    colorHex = "#F28C40", spriteKind = "ItemBadge", currency = "Gold", currencyId = "gold", isBlackMarket = false,
+                    modifiers = new[]
+                    {
+                        new ItemModifierDto { stat = "DamagePct", type = "Percent", value = 0.15f },
+                        new ItemModifierDto { stat = "anomaly_mastery", type = "Percent", value = 0.15f }
+                    }
                 };
             _items.Add(dto);
             _selectedItemIdx = _items.Count - 1;
@@ -399,10 +509,10 @@ namespace BizarreBrigade.Editor
                 w.hasBoss = EditorGUILayout.Toggle("本波刷出 Boss", w.hasBoss);
                 if (w.hasBoss) w.bossName = EditorGUILayout.TextField("Boss 名称", w.bossName);
                 w.eliteCount = EditorGUILayout.IntField("盾卫精英数量", w.eliteCount);
-                w.eliteTime = EditorGUILayout.FloatField("精英登场时间 (开波后秒数)", w.eliteTime);
+                w.eliteTime = EditorGUILayout.FloatField("精英登场时间", w.eliteTime);
 
                 EditorGUILayout.Space(8);
-                EditorGUILayout.LabelField("本波随机刷怪池 (勾选 enemies.json 中的怪物)", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("本波随机刷怪池", EditorStyles.boldLabel);
                 var pool = w.enemyPool != null ? new HashSet<string>(w.enemyPool) : new HashSet<string>();
                 foreach (var enemy in _enemies)
                 {
@@ -417,7 +527,247 @@ namespace BizarreBrigade.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        // --- UI HELPERS ---
+        // --- TAB 5: REGISTRIES (CURRENCIES + CUSTOM STATS) + C# MODULE SCAFFOLDER ---
+        private void DrawRegistryAndScaffolderTab()
+        {
+            _detailScroll = EditorGUILayout.BeginScrollView(_detailScroll);
+
+            // Section 1: Custom Currencies
+            EditorGUILayout.LabelField("1. 开放基础货币注册表 (currencies.json — 保存后 HUD 与商店自动识别)", EditorStyles.boldLabel);
+            for (int i = 0; i < _currencies.Count; i++)
+            {
+                var c = _currencies[i];
+                EditorGUILayout.BeginHorizontal("box");
+                c.id = EditorGUILayout.TextField(c.id, GUILayout.Width(130));
+                c.displayName = EditorGUILayout.TextField(c.displayName, GUILayout.Width(120));
+                c.colorHex = DrawColorHexField("", c.colorHex, 70f);
+                c.showInHud = EditorGUILayout.ToggleLeft("HUD显示", c.showInHud, GUILayout.Width(80));
+                c.isSacrifice = EditorGUILayout.ToggleLeft("献祭类", c.isSacrifice, GUILayout.Width(70));
+                if (_currencies.Count > 1 && GUILayout.Button("删", GUILayout.Width(32))) { _currencies.RemoveAt(i); i--; }
+                EditorGUILayout.EndHorizontal();
+            }
+            if (GUILayout.Button("+ 新增基础货币", GUILayout.Width(160), GUILayout.Height(24)))
+            {
+                _currencies.Add(new CurrencyConfigDto { id = $"token_{_currencies.Count + 1}", displayName = "新代币", colorHex = "#59FFA6", showInHud = true });
+            }
+
+            EditorGUILayout.Space(12);
+            // Section 2: Custom Specialized Stats
+            EditorGUILayout.LabelField("2. 开放特化属性注册表 (stats.json — 保存后自动接入 StatContainer 与 K 键详情面板)", EditorStyles.boldLabel);
+            for (int i = 0; i < _customStats.Count; i++)
+            {
+                var s = _customStats[i];
+                EditorGUILayout.BeginHorizontal("box");
+                s.id = EditorGUILayout.TextField(s.id, GUILayout.Width(140));
+                s.displayName = EditorGUILayout.TextField(s.displayName, GUILayout.Width(110));
+                s.baseValue = EditorGUILayout.FloatField("初值", s.baseValue, GUILayout.Width(110));
+                s.minValue = EditorGUILayout.FloatField("下限", s.minValue, GUILayout.Width(110));
+                s.maxValue = EditorGUILayout.FloatField("上限", s.maxValue, GUILayout.Width(110));
+                s.isPercent = EditorGUILayout.ToggleLeft("百分比", s.isPercent, GUILayout.Width(65));
+                s.showInPanel = EditorGUILayout.ToggleLeft("K面板", s.showInPanel, GUILayout.Width(65));
+                if (GUILayout.Button("删", GUILayout.Width(32))) { _customStats.RemoveAt(i); i--; }
+                EditorGUILayout.EndHorizontal();
+            }
+            if (GUILayout.Button("+ 新增特化属性", GUILayout.Width(160), GUILayout.Height(24)))
+            {
+                _customStats.Add(new StatConfigDto { id = $"custom_stat_{_customStats.Count + 1}", displayName = "新特化属性", minValue = 0f, maxValue = 10f, isPercent = true, showInPanel = true });
+            }
+
+            EditorGUILayout.Space(16);
+            // Section 3: C# Module Script Scaffolder
+            EditorGUILayout.LabelField("3. 自动化 C# 机制积木脚本生成器 (生成后编译即自动出现在主角/旅伴积木下拉框)", EditorStyles.boldLabel);
+            EditorGUILayout.BeginVertical("box");
+            _scaffClassName = EditorGUILayout.TextField("C# 类名 (须以 Module 结尾)", _scaffClassName);
+            _scaffModuleId = EditorGUILayout.TextField("模块唯一 ID (moduleId)", _scaffModuleId);
+            _scaffDisplayName = EditorGUILayout.TextField("中文显示名", _scaffDisplayName);
+            _scaffCategory = (ModuleCategory)EditorGUILayout.EnumPopup("模块分类", _scaffCategory);
+            _scaffParamKey = EditorGUILayout.TextField("示例参数 Key", _scaffParamKey);
+            _scaffParamLabel = EditorGUILayout.TextField("示例参数显示名", _scaffParamLabel);
+            _scaffParamDefault = EditorGUILayout.FloatField("示例参数默认值", _scaffParamDefault);
+
+            if (GUILayout.Button("一键生成可编译 C# 积木模块脚本", GUILayout.Height(30)))
+            {
+                GenerateModuleScript();
+            }
+            EditorGUILayout.EndVertical();
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void GenerateModuleScript()
+        {
+            string safeClass = string.IsNullOrWhiteSpace(_scaffClassName) ? "CustomAbilityModule" : _scaffClassName.Trim();
+            string dir = "Assets/_Project/Scripts/Gameplay/Modules";
+            Directory.CreateDirectory(dir);
+            string filePath = Path.Combine(dir, $"{safeClass}.cs");
+            if (File.Exists(filePath))
+            {
+                _statusType = MessageType.Error;
+                _statusMessage = $"生成失败：脚本 {filePath} 已存在！";
+                return;
+            }
+
+            string hookMethod = _scaffCategory switch
+            {
+                ModuleCategory.Attack => "public override bool TryExecuteAttack(AbilityContext ctx)\n        {\n            if (ctx.TargetEnemy == null) return false;\n            float val = ctx.Config.GetFloat(\"" + _scaffParamKey + "\", " + _scaffParamDefault + "f);\n            ModuleCombatHelper.DealResolvedDamage(ctx.TargetEnemy, ctx.BaseDamage * val, ctx.CritRate, ctx.CritDamage, ctx.OwnerTransform.position);\n            return true;\n        }",
+                ModuleCategory.Launch => "public override bool TryExecuteLaunchTick(AbilityContext ctx)\n        {\n            // 在被 J 敲飞期间每帧调用\n            return false;\n        }",
+                ModuleCategory.Trigger => "public override void OnKillEnemy(AbilityContext ctx, EnemyAgent killed)\n        {\n            float val = ctx.Config.GetFloat(\"" + _scaffParamKey + "\", " + _scaffParamDefault + "f);\n            // TODO: 编写击杀/事件触发逻辑\n        }",
+                _ => "public override void OnTick(AbilityContext ctx)\n        {\n            float val = ctx.Config.GetFloat(\"" + _scaffParamKey + "\", " + _scaffParamDefault + "f);\n            // TODO: 编写每帧被动逻辑\n        }"
+            };
+
+            string code = $@"using BizarreBrigade.Core;
+using UnityEngine;
+
+namespace BizarreBrigade.Gameplay.Modules
+{{
+    [AbilityModule(""{_scaffModuleId}"", ""{_scaffDisplayName}"", ModuleCategory.{_scaffCategory}, ""由 Content Studio 自动生成的扩展积木模块"")]
+    [ModuleParam(""{_scaffParamKey}"", ""{_scaffParamLabel}"", ModuleParamType.Float, {_scaffParamDefault}f)]
+    public sealed class {safeClass} : AbilityModuleBase
+    {{
+        {hookMethod}
+    }}
+}}
+";
+            File.WriteAllText(filePath, code);
+            AssetDatabase.Refresh();
+            _statusType = MessageType.Info;
+            _statusMessage = $"已自动生成模块脚本 {filePath}，待 Unity 编译完成后即可直接在角色/旅伴积木下拉框挂载！";
+        }
+
+        // --- MODULAR UI HELPERS ---
+        private AbilityModuleConfigDto[] DrawModulesSlotEditor(AbilityModuleConfigDto[] rawModules)
+        {
+            var list = rawModules != null ? new List<AbilityModuleConfigDto>(rawModules) : new List<AbilityModuleConfigDto>();
+            var allMeta = AbilityModuleRegistry.All;
+
+            EditorGUILayout.LabelField($"行为积木插槽 ({list.Count} 个 — 通过反射自动读取所有 [AbilityModule])", EditorStyles.boldLabel);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var mod = list[i];
+                var meta = AbilityModuleRegistry.GetMetadata(mod.moduleId);
+                string header = meta != null ? $"[{meta.Category}] {meta.DisplayName} ({meta.ModuleId})" : $"[未识别模块] {mod.moduleId}";
+
+                EditorGUILayout.BeginVertical("box");
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
+                if (GUILayout.Button("移除积木", GUILayout.Width(72)))
+                {
+                    list.RemoveAt(i);
+                    i--;
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.EndVertical();
+                    continue;
+                }
+                EditorGUILayout.EndHorizontal();
+
+                if (meta != null)
+                {
+                    EditorGUILayout.LabelField(meta.Description, EditorStyles.miniLabel);
+                    mod.parameters = SyncAndDrawModuleParams(meta, mod.parameters);
+                }
+                EditorGUILayout.EndVertical();
+            }
+
+            if (allMeta.Count > 0)
+            {
+                EditorGUILayout.BeginHorizontal();
+                string[] options = allMeta.Select(m => $"[{m.Category}] {m.DisplayName} ({m.ModuleId})").ToArray();
+                _addModulePickerIdx = Mathf.Clamp(_addModulePickerIdx, 0, options.Length - 1);
+                _addModulePickerIdx = EditorGUILayout.Popup(_addModulePickerIdx, options);
+                if (GUILayout.Button("+ 挂载行为积木", GUILayout.Width(130), GUILayout.Height(22)))
+                {
+                    list.Add(AbilityModuleRegistry.CreateDefaultConfig(allMeta[_addModulePickerIdx].ModuleId));
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+            return list.ToArray();
+        }
+
+        private ModuleParamDto[] SyncAndDrawModuleParams(AbilityModuleMetadata meta, ModuleParamDto[] existing)
+        {
+            var map = new Dictionary<string, ModuleParamDto>(StringComparer.OrdinalIgnoreCase);
+            if (existing != null)
+            {
+                for (int i = 0; i < existing.Length; i++) map[existing[i].key] = existing[i];
+            }
+
+            var result = new ModuleParamDto[meta.Params.Count];
+            for (int i = 0; i < meta.Params.Count; i++)
+            {
+                var pMeta = meta.Params[i];
+                if (!map.TryGetValue(pMeta.Key, out var dto))
+                {
+                    dto = new ModuleParamDto { key = pMeta.Key, value = pMeta.DefaultValue, textValue = pMeta.DefaultText ?? "" };
+                }
+
+                switch (pMeta.ParamType)
+                {
+                    case ModuleParamType.Int:
+                        dto.value = EditorGUILayout.IntField(pMeta.Label, Mathf.RoundToInt(dto.value));
+                        break;
+                    case ModuleParamType.Bool:
+                        bool b = EditorGUILayout.Toggle(pMeta.Label, dto.value > 0.5f);
+                        dto.value = b ? 1f : 0f;
+                        break;
+                    case ModuleParamType.CurrencyId:
+                        dto.textValue = DrawCurrencyDropdown(pMeta.Label, string.IsNullOrEmpty(dto.textValue) ? "gold" : dto.textValue);
+                        break;
+                    case ModuleParamType.StatKey:
+                        dto.textValue = DrawStatKeyDropdown(pMeta.Label, string.IsNullOrEmpty(dto.textValue) ? "DamagePct" : dto.textValue);
+                        break;
+                    default:
+                        dto.value = EditorGUILayout.FloatField(pMeta.Label, dto.value);
+                        break;
+                }
+                result[i] = dto;
+            }
+            return result;
+        }
+
+        private ItemModifierDto[] DrawModifierListEditor(string title, ItemModifierDto[] rawMods)
+        {
+            EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+            var list = rawMods != null ? new List<ItemModifierDto>(rawMods) : new List<ItemModifierDto>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                EditorGUILayout.BeginHorizontal();
+                list[i].stat = DrawStatKeyDropdown("", list[i].stat);
+                list[i].type = DrawEnumDropdown(GUIContent.none, list[i].type, ModifierType.Percent).ToString();
+                list[i].value = EditorGUILayout.FloatField(list[i].value, GUILayout.Width(72));
+                if (GUILayout.Button("删", GUILayout.Width(32))) { list.RemoveAt(i); i--; }
+                EditorGUILayout.EndHorizontal();
+            }
+            if (GUILayout.Button($"+ 添加一条 ({title.Split(' ')[0]})", GUILayout.Height(22)))
+            {
+                list.Add(new ItemModifierDto { stat = "DamagePct", type = "Percent", value = 0.15f });
+            }
+            return list.ToArray();
+        }
+
+        private string DrawCurrencyDropdown(string label, string currentId)
+        {
+            if (_currencies.Count == 0) return EditorGUILayout.TextField(label, currentId);
+            string[] ids = _currencies.Select(c => c.id).ToArray();
+            string[] labels = _currencies.Select(c => $"{c.displayName} ({c.id})").ToArray();
+            int idx = Mathf.Max(0, Array.FindIndex(ids, x => string.Equals(x, currentId, StringComparison.OrdinalIgnoreCase)));
+            idx = string.IsNullOrEmpty(label) ? EditorGUILayout.Popup(idx, labels) : EditorGUILayout.Popup(label, idx, labels);
+            return ids[idx];
+        }
+
+        private string DrawStatKeyDropdown(string label, string currentStat)
+        {
+            var keys = new List<string>(Enum.GetNames(typeof(StatType)));
+            var labels = new List<string>(keys);
+            foreach (var cs in _customStats)
+            {
+                keys.Add(cs.id);
+                labels.Add($"[自定义] {cs.displayName} ({cs.id})");
+            }
+            int idx = Mathf.Max(0, keys.FindIndex(k => string.Equals(k, currentStat, StringComparison.OrdinalIgnoreCase)));
+            idx = string.IsNullOrEmpty(label) ? EditorGUILayout.Popup(idx, labels.ToArray()) : EditorGUILayout.Popup(label, idx, labels.ToArray());
+            return keys[idx];
+        }
+
         private void DrawLeftListPane(List<string> labels, ref int selectedIdx, Action drawTemplates)
         {
             EditorGUILayout.BeginVertical("box", GUILayout.Width(250));
@@ -487,10 +837,12 @@ namespace BizarreBrigade.Editor
             EditorGUILayout.EndHorizontal();
         }
 
-        private static string DrawColorHexField(string label, string currentHex)
+        private static string DrawColorHexField(string label, string currentHex, float width = 0f)
         {
             if (!ColorUtility.TryParseHtmlString(currentHex, out Color col)) col = Color.white;
-            Color next = EditorGUILayout.ColorField(label, col);
+            Color next = width > 0f
+                ? EditorGUILayout.ColorField(GUIContent.none, col, true, false, false, GUILayout.Width(width))
+                : EditorGUILayout.ColorField(label, col);
             return "#" + ColorUtility.ToHtmlStringRGB(next);
         }
 

@@ -23,7 +23,7 @@ namespace BizarreBrigade.Gameplay
         private bool _detailOpen;
         private int _detailTab; // 0: 属性, 1: 旅伴, 2: 遗物
         private Vector2 _detailScroll;
-        private CharacterId _selectedChar = CharacterId.AGong;
+        private string _selectedCharId = "AGong";
 
         private GUIStyle _titleStyle;
         private GUIStyle _waveTimerStyle;
@@ -55,7 +55,7 @@ namespace BizarreBrigade.Gameplay
             {
                 if (Input.GetKeyDown(KeyCode.J) || Input.GetKeyDown(KeyCode.Return))
                 {
-                    _gm.StartRun(_selectedChar);
+                    _gm.StartRun(_selectedCharId);
                 }
                 return;
             }
@@ -127,18 +127,40 @@ namespace BizarreBrigade.Gameplay
         {
             var sm = _gm.StateMachine;
 
-            // Top-Left: HP, Gold, Diamonds, Companions
-            DrawRect(new Rect(14, 12, 244, 102), new Color(0.08f, 0.10f, 0.14f, 0.85f));
+            // Top-Left: HP, Currencies (dynamically driven by currencies.json), Companions
+            var currencies = ConfigDatabase.GetOrLoadDefault().Currencies;
+            int hudCurrCount = 0;
+            for (int i = 0; i < currencies.Count; i++)
+            {
+                if (currencies[i].showInHud) hudCurrCount++;
+            }
+            float panelH = Mathf.Max(102f, 60f + hudCurrCount * 24f);
+            DrawRect(new Rect(14, 12, 260, panelH), new Color(0.08f, 0.10f, 0.14f, 0.85f));
             int hp = _player != null ? _player.CurrentHP : 0;
             int maxHp = _player != null ? Mathf.Max(1, _player.Stats.GetInt(StatType.MaxHP)) : 15;
             float hpRatio = Mathf.Clamp01((float)hp / maxHp);
 
-            DrawRect(new Rect(22, 20, 228, 24), new Color(0.22f, 0.08f, 0.10f, 1f));
-            DrawRect(new Rect(24, 22, 224 * hpRatio, 20), new Color(0.86f, 0.24f, 0.34f, 1f));
-            GUI.Label(new Rect(24, 22, 224, 20), $"{hp} / {maxHp}", _centerStyle);
+            DrawRect(new Rect(22, 20, 244, 24), new Color(0.22f, 0.08f, 0.10f, 1f));
+            DrawRect(new Rect(24, 22, 240 * hpRatio, 20), new Color(0.86f, 0.24f, 0.34f, 1f));
+            GUI.Label(new Rect(24, 22, 240, 20), $"{hp} / {maxHp}", _centerStyle);
 
-            GUI.Label(new Rect(24, 52, 224, 24), $"金币: {_gm.Shop.Gold}    旅伴: {_companions?.Companions.Count ?? 0}/{_player?.Stats.GetInt(StatType.MaxCompanions) ?? 6}", _labelStyle);
-            GUI.Label(new Rect(24, 78, 224, 24), $"钻石: {_gm.Shop.Diamonds}", _labelStyle);
+            float cy = 50f;
+            if (hudCurrCount > 0)
+            {
+                for (int i = 0; i < currencies.Count; i++)
+                {
+                    var cur = currencies[i];
+                    if (!cur.showInHud) continue;
+                    string rightLabel = i == 0 ? $"    旅伴: {_companions?.Companions.Count ?? 0}/{_player?.Stats.GetInt(StatType.MaxCompanions) ?? 6}" : "";
+                    GUI.Label(new Rect(24, cy, 244, 22), $"{cur.displayName}: {_gm.Shop.GetCurrency(cur.id)}{rightLabel}", _labelStyle);
+                    cy += 24f;
+                }
+            }
+            else
+            {
+                GUI.Label(new Rect(24, 52, 240, 24), $"金币: {_gm.Shop.Gold}    旅伴: {_companions?.Companions.Count ?? 0}/{_player?.Stats.GetInt(StatType.MaxCompanions) ?? 6}", _labelStyle);
+                GUI.Label(new Rect(24, 78, 240, 24), $"钻石: {_gm.Shop.Diamonds}", _labelStyle);
+            }
 
             // Top-Center: Wave & Timer
             float cx = vw * 0.5f;
@@ -232,13 +254,16 @@ namespace BizarreBrigade.Gameplay
                 if (offer == null) return;
                 var entry = _companions?.GetCatalogEntry(offer.Id);
                 int price = _gm.Shop.GetOfferFinalPrice(offer, _player.Stats.Get(StatType.ShopDiscount), _gm.StateMachine.CurrentWave);
-                string unit = offer.Currency switch
-                {
-                    CurrencyType.Diamond => "钻石",
-                    CurrencyType.CurrentHP => "当前血量",
-                    CurrencyType.MaxHP => "血量上限",
-                    _ => "金币"
-                };
+                var currCfg = ConfigDatabase.GetOrLoadDefault().GetCurrency(offer.CurrencyId);
+                string unit = currCfg != null
+                    ? currCfg.displayName
+                    : offer.Currency switch
+                    {
+                        CurrencyType.Diamond => "钻石",
+                        CurrencyType.CurrentHP => "当前血量",
+                        CurrencyType.MaxHP => "血量上限",
+                        _ => "金币"
+                    };
 
                 string tagPreview = "";
                 if (offer.IsCompanion && entry != null && entry.Tags.Length > 0)
@@ -369,7 +394,7 @@ namespace BizarreBrigade.Gameplay
 
             float armor = s.Get(StatType.Armor);
             float dmgReduction = armor >= 0f ? (1f - 100f / (100f + armor * 5f)) * 100f : -(armor * 2f);
-            (string name, string desc, string val, Color col)[] rows =
+            var rows = new System.Collections.Generic.List<(string name, string desc, string val, Color col)>
             {
                 ("护甲", $"主角受到的伤害 {(armor >= 0 ? "-" : "+")}{Mathf.Abs(dmgReduction):F0}%", $"{armor:F0}", new Color(0.65f, 0.72f, 0.82f)),
                 ("近程伤害", "提升近战旅伴固定伤害，并提升主角击飞伤害", $"+{s.Get(StatType.BrigadeMeleeDmg):F0}", new Color(0.95f, 0.55f, 0.30f)),
@@ -382,10 +407,20 @@ namespace BizarreBrigade.Gameplay
                 ("工资", "每波结束获得等于工资数值的金币", $"{s.Get(StatType.Harvesting):F0}", new Color(0.98f, 0.82f, 0.20f))
             };
 
+            var customStats = ConfigDatabase.GetOrLoadDefault().CustomStats;
+            for (int i = 0; i < customStats.Count; i++)
+            {
+                var cs = customStats[i];
+                if (!cs.showInPanel) continue;
+                float val = s.GetByKey(cs.id);
+                string formatted = cs.isPercent ? $"{val * 100f:F0}%" : $"{val:F1}";
+                rows.Add((cs.displayName, $"自定义特化属性 ({cs.id})", formatted, new Color(0.75f, 0.55f, 0.98f)));
+            }
+
             float rowH = 54f;
-            Rect viewContent = new Rect(0, 0, area.width - 20f, rows.Length * (rowH + 6f));
+            Rect viewContent = new Rect(0, 0, area.width - 20f, rows.Count * (rowH + 6f));
             _detailScroll = GUI.BeginScrollView(scrollViewRect, _detailScroll, viewContent);
-            for (int i = 0; i < rows.Length; i++)
+            for (int i = 0; i < rows.Count; i++)
             {
                 float ry = i * (rowH + 6f);
                 DrawRect(new Rect(0, ry, viewContent.width, rowH), new Color(0.06f, 0.09f, 0.14f, 0.95f));
@@ -501,6 +536,11 @@ namespace BizarreBrigade.Gameplay
 
         private string GetProtagonistSummary()
         {
+            if (_player == null) return "";
+            if (_player.CharacterConfig != null)
+            {
+                return $"{_player.CharacterConfig.displayName}：{_player.CharacterConfig.subtitle}";
+            }
             return _player.SelectedCharacter switch
             {
                 CharacterId.DaiDai => "袋袋（挂机吸金流）：战斗移速锁 0（商店可移动），全图无限吸金，初始护甲 +15、生命 +15、回血 +1.5/s。",
@@ -532,40 +572,60 @@ namespace BizarreBrigade.Gameplay
         private void DrawCharacterSelect(float vw, float vh)
         {
             DrawRect(new Rect(0, 0, vw, vh), new Color(0.05f, 0.06f, 0.09f, 0.88f));
-            float w = Mathf.Min(760f, vw - 40f);
-            float h = Mathf.Min(460f, vh - 40f);
+            float w = Mathf.Min(800f, vw - 40f);
+            float h = Mathf.Min(480f, vh - 40f);
             float x = (vw - w) * 0.5f;
             float y = (vh - h) * 0.5f;
 
             DrawRect(new Rect(x, y, w, h), new Color(0.11f, 0.13f, 0.18f, 0.98f));
             GUI.Label(new Rect(x + 20, y + 18, w - 40, 32), "选择挥梦者（Character Select）", _titleStyle);
 
-            (CharacterId id, string name, string desc, Color col)[] chars =
+            var chars = ConfigDatabase.GetOrLoadDefault().Characters;
+            if (chars.Count == 0)
             {
-                (CharacterId.AGong, "阿工（均衡型）", "无属性惩罚\n开局自带 1 只【眯眼狐】旅伴\n适合常规走位与全流派测试", new Color(0.35f, 0.80f, 0.45f)),
-                (CharacterId.DaiDai, "袋袋（挂机吸金流）", "战斗中移速锁定为 0（商店内可自由移动）\n全图无限吸金，初始生命 +15、护甲 +15、回血 +1.5/s\n测试价值：零移速防蠕动位移漏洞与商店防软锁死", new Color(0.95f, 0.65f, 0.25f)),
-                (CharacterId.CardKing, "卡牌国王（共享流）", "主角不自动发射，开局带 1 只【丛林人】\n旅伴上限 +2，初始伤害 +25%、暴击 +15%\n测试价值：流派属性联动", new Color(0.65f, 0.45f, 0.95f))
-            };
-
-            float btnW = (w - 80f) / 3f;
-            for (int i = 0; i < chars.Length; i++)
-            {
-                float bx = x + 28f + i * (btnW + 12f);
-                bool selected = _selectedChar == chars[i].id;
-                DrawRect(new Rect(bx, y + 66, btnW, 64), selected ? chars[i].col : new Color(0.18f, 0.20f, 0.26f, 1f));
-                if (GUI.Button(new Rect(bx + 4, y + 70, btnW - 8, 56), chars[i].name, _buttonStyle))
+                if (GUI.Button(new Rect(x + w * 0.5f - 130, y + h - 72, 260, 48), "开始游戏 [J / Enter]", _buttonStyle))
                 {
-                    _selectedChar = chars[i].id;
+                    _gm.StartRun(_selectedCharId);
+                }
+                return;
+            }
+
+            CharacterConfigDto current = chars[0];
+            int cols = Mathf.Min(4, Mathf.Max(1, chars.Count));
+            float gap = 10f;
+            float btnW = (w - 56f - gap * (cols - 1)) / cols;
+            for (int i = 0; i < chars.Count; i++)
+            {
+                var ch = chars[i];
+                int colIdx = i % cols;
+                int rowIdx = i / cols;
+                float bx = x + 28f + colIdx * (btnW + gap);
+                float by = y + 62f + rowIdx * 64f;
+                bool selected = string.Equals(_selectedCharId, ch.id, System.StringComparison.OrdinalIgnoreCase);
+                if (selected) current = ch;
+
+                if (!ColorUtility.TryParseHtmlString(ch.colorHex, out Color col)) col = new Color(0.35f, 0.80f, 0.45f);
+                DrawRect(new Rect(bx, by, btnW, 56), selected ? col : new Color(0.18f, 0.20f, 0.26f, 1f));
+                if (GUI.Button(new Rect(bx + 4, by + 4, btnW - 8, 48), ch.displayName, _smallStyle))
+                {
+                    _selectedCharId = ch.id;
+                    current = ch;
                 }
             }
 
-            var current = chars[(int)_selectedChar];
-            DrawRect(new Rect(x + 28, y + 150, w - 56, 170), new Color(0.08f, 0.09f, 0.13f, 0.95f));
-            GUI.Label(new Rect(x + 48, y + 168, w - 96, 134), $"{current.name}\n\n{current.desc}", _labelStyle);
+            int rowCount = Mathf.CeilToInt((float)chars.Count / cols);
+            float detailY = y + 72f + rowCount * 64f;
+            float detailH = Mathf.Max(100f, y + h - 86f - detailY);
+            DrawRect(new Rect(x + 28, detailY, w - 56, detailH), new Color(0.08f, 0.09f, 0.13f, 0.95f));
+
+            string modSummary = current.modules != null && current.modules.Length > 0
+                ? $"\n挂载积木模块: {string.Join(" · ", System.Array.ConvertAll(current.modules, m => Modules.AbilityModuleRegistry.GetMetadata(m.moduleId)?.DisplayName ?? m.moduleId))}"
+                : "";
+            GUI.Label(new Rect(x + 48, detailY + 14, w - 96, detailH - 24f), $"{current.displayName}\n\n{current.subtitle}{modSummary}", _labelStyle);
 
             if (GUI.Button(new Rect(x + w * 0.5f - 130, y + h - 72, 260, 48), "开始游戏 [J / Enter]", _buttonStyle))
             {
-                _gm.StartRun(_selectedChar);
+                _gm.StartRun(_selectedCharId);
             }
         }
 

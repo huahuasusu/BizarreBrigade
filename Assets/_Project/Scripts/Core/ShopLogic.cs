@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BizarreBrigade.Core
@@ -8,7 +9,8 @@ namespace BizarreBrigade.Core
         Gold,
         Diamond,
         CurrentHP,
-        MaxHP
+        MaxHP,
+        Custom
     }
 
     public enum ShopPurchaseResult
@@ -27,6 +29,7 @@ namespace BizarreBrigade.Core
         public int BasePrice { get; }
         public bool IsCompanion { get; }
         public CurrencyType Currency { get; }
+        public string CurrencyId { get; }
         public bool IsPurchased { get; set; }
         public bool IsLocked { get; set; }
 
@@ -37,12 +40,23 @@ namespace BizarreBrigade.Core
             BasePrice = Mathf.Max(1, basePrice);
             IsCompanion = isCompanion;
             Currency = currency;
+            CurrencyId = ShopLogic.ToCurrencyId(currency);
+        }
+
+        public ShopOffer(string id, string displayName, int basePrice, bool isCompanion, string currencyId)
+        {
+            Id = id;
+            DisplayName = displayName;
+            BasePrice = Mathf.Max(1, basePrice);
+            IsCompanion = isCompanion;
+            CurrencyId = string.IsNullOrWhiteSpace(currencyId) ? "gold" : currencyId.Trim().ToLowerInvariant();
+            Currency = ShopLogic.ToCurrencyType(CurrencyId);
         }
     }
 
     /// <summary>
-    /// Pure C# shop economy and slot state machine supporting Gold, Diamonds,
-    /// and Black Market HP/MaxHP sacrifices with strict boundary guards.
+    /// Pure C# shop economy and extensible multi-currency wallet supporting Gold,
+    /// Diamonds, HP sacrifices, and arbitrary data-driven custom currencies.
     /// </summary>
     public sealed class ShopLogic
     {
@@ -51,30 +65,68 @@ namespace BizarreBrigade.Core
         public const int MaxRerollCost = 999;
 
         private readonly ShopOffer[] _slots = new ShopOffer[SlotCount];
+        private readonly Dictionary<string, int> _balances = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private int _rerollCountThisWave;
 
-        public int Gold { get; private set; }
-        public int Diamonds { get; private set; }
+        public int Gold
+        {
+            get => GetCurrency("gold");
+            private set => _balances["gold"] = Mathf.Max(0, value);
+        }
+
+        public int Diamonds
+        {
+            get => GetCurrency("diamond");
+            private set => _balances["diamond"] = Mathf.Max(0, value);
+        }
+
+        public IReadOnlyDictionary<string, int> Balances => _balances;
         public bool IsBlackMarket { get; private set; }
         public int RerollCountThisWave => _rerollCountThisWave;
 
         public ShopLogic(int initialGold = 0, int initialDiamonds = 0)
         {
-            Gold = Mathf.Max(0, initialGold);
-            Diamonds = Mathf.Max(0, initialDiamonds);
+            _balances["gold"] = Mathf.Max(0, initialGold);
+            _balances["diamond"] = Mathf.Max(0, initialDiamonds);
         }
 
-        public void AddGold(int amount)
+        public static string ToCurrencyId(CurrencyType type) => type switch
         {
-            if (amount <= 0) return;
-            Gold = Mathf.Clamp(Gold + amount, 0, int.MaxValue);
+            CurrencyType.Diamond => "diamond",
+            CurrencyType.CurrentHP => "current_hp",
+            CurrencyType.MaxHP => "max_hp",
+            _ => "gold"
+        };
+
+        public static CurrencyType ToCurrencyType(string currencyId)
+        {
+            if (string.IsNullOrWhiteSpace(currencyId)) return CurrencyType.Gold;
+            return currencyId.Trim().ToLowerInvariant() switch
+            {
+                "gold" => CurrencyType.Gold,
+                "diamond" => CurrencyType.Diamond,
+                "current_hp" => CurrencyType.CurrentHP,
+                "max_hp" => CurrencyType.MaxHP,
+                _ => CurrencyType.Custom
+            };
         }
 
-        public void AddDiamonds(int amount)
+        public int GetCurrency(string currencyId)
         {
-            if (amount <= 0) return;
-            Diamonds = Mathf.Clamp(Diamonds + amount, 0, int.MaxValue);
+            if (string.IsNullOrWhiteSpace(currencyId)) return 0;
+            return _balances.TryGetValue(currencyId, out int bal) ? bal : 0;
         }
+
+        public void AddCurrency(string currencyId, int amount)
+        {
+            if (string.IsNullOrWhiteSpace(currencyId) || amount <= 0) return;
+            int current = GetCurrency(currencyId);
+            _balances[currencyId] = Mathf.Clamp(current + amount, 0, int.MaxValue);
+        }
+
+        public void AddGold(int amount) => AddCurrency("gold", amount);
+
+        public void AddDiamonds(int amount) => AddCurrency("diamond", amount);
 
         public ShopOffer GetSlot(int index)
         {
@@ -106,11 +158,11 @@ namespace BizarreBrigade.Core
         public int GetOfferFinalPrice(ShopOffer offer, float shopDiscount, int currentWave = 1)
         {
             if (offer == null) return 0;
-            if (offer.Currency == CurrencyType.Gold)
+            if (string.Equals(offer.CurrencyId, "gold", StringComparison.OrdinalIgnoreCase))
             {
                 return GetDiscountedPrice(offer.BasePrice, shopDiscount, currentWave);
             }
-            // Black Market Diamond/HP prices gently scale every 3 waves (+1 at Wave 4+, +2 at Wave 7+)
+            // Black Market / custom currency prices gently scale every 3 waves (+1 at Wave 4+, +2 at Wave 7+)
             int waveBump = (Mathf.Max(1, currentWave) - 1) / 3;
             return offer.BasePrice + waveBump;
         }
@@ -176,28 +228,23 @@ namespace BizarreBrigade.Core
             }
 
             int finalPrice = GetOfferFinalPrice(offer, shopDiscount, currentWave);
+            string cid = offer.CurrencyId;
 
-            switch (offer.Currency)
+            if (string.Equals(cid, "current_hp", StringComparison.OrdinalIgnoreCase))
             {
-                case CurrencyType.Gold:
-                    if (Gold < finalPrice) return ShopPurchaseResult.InsufficientFunds;
-                    Gold -= finalPrice;
-                    break;
-
-                case CurrencyType.Diamond:
-                    if (Diamonds < finalPrice) return ShopPurchaseResult.InsufficientFunds;
-                    Diamonds -= finalPrice;
-                    break;
-
-                case CurrencyType.CurrentHP:
-                    if (currentHP <= finalPrice) return ShopPurchaseResult.InsufficientFunds; // Never self-kill
-                    hpCost = finalPrice;
-                    break;
-
-                case CurrencyType.MaxHP:
-                    if (maxHP - finalPrice < 1) return ShopPurchaseResult.InsufficientFunds; // Never drop MaxHP below 1
-                    maxHpCost = finalPrice;
-                    break;
+                if (currentHP <= finalPrice) return ShopPurchaseResult.InsufficientFunds; // Never self-kill
+                hpCost = finalPrice;
+            }
+            else if (string.Equals(cid, "max_hp", StringComparison.OrdinalIgnoreCase))
+            {
+                if (maxHP - finalPrice < 1) return ShopPurchaseResult.InsufficientFunds; // Never drop MaxHP below 1
+                maxHpCost = finalPrice;
+            }
+            else
+            {
+                int balance = GetCurrency(cid);
+                if (balance < finalPrice) return ShopPurchaseResult.InsufficientFunds;
+                _balances[cid] = balance - finalPrice;
             }
 
             offer.IsPurchased = true;

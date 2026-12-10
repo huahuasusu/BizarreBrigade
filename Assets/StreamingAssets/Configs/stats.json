@@ -1,0 +1,31 @@
+{
+  "stats": [
+    {
+      "id": "anomaly_mastery",
+      "displayName": "异常精通",
+      "baseValue": 0.0,
+      "minValue": 0.0,
+      "maxValue": 5.0,
+      "isPercent": true,
+      "showInPanel": true
+    },
+    {
+      "id": "lone_wolf_power",
+      "displayName": "孤狼增幅",
+      "baseValue": 0.0,
+      "minValue": 0.0,
+      "maxValue": 10.0,
+      "isPercent": true,
+      "showInPanel": true
+    },
+    {
+      "id": "daze_efficiency",
+      "displayName": "失衡效率",
+      "baseValue": 0.0,
+      "minValue": -0.5,
+      "maxValue": 5.0,
+      "isPercent": true,
+      "showInPanel": true
+    }
+  ]
+}

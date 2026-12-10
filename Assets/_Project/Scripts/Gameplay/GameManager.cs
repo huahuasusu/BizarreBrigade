@@ -74,7 +74,7 @@ namespace BizarreBrigade.Gameplay
             }
             if (projectileManager != null) projectileManager.Initialize(enemyManager);
             if (dropManager != null) dropManager.Initialize(player, Shop);
-            if (player != null) player.Initialize(enemyManager, projectileManager);
+            if (player != null) player.Initialize(enemyManager, projectileManager, dropManager);
 
             if (companionManager == null) companionManager = GetComponent<CompanionManager>() ?? gameObject.AddComponent<CompanionManager>();
             companionManager.Initialize(player, enemyManager, projectileManager, dropManager);
@@ -105,17 +105,27 @@ namespace BizarreBrigade.Gameplay
 
         public void StartRun(CharacterId character)
         {
+            StartRun(character.ToString());
+        }
+
+        public void StartRun(string characterId)
+        {
             if (IsRunStarted) return;
             IsRunStarted = true;
             _runRecorded = false;
 
-            if (player != null) player.ApplyCharacter(character);
+            if (player != null) player.ApplyCharacter(characterId);
 
-            if (character == CharacterId.AGong)
+            string starterId = player?.CharacterConfig?.starterCompanionId;
+            if (!string.IsNullOrEmpty(starterId))
+            {
+                companionManager?.SpawnStarterCompanion(starterId);
+            }
+            else if (string.Equals(characterId, "AGong", System.StringComparison.OrdinalIgnoreCase))
             {
                 companionManager?.SpawnStarterCompanion("comp_fox");
             }
-            else if (character == CharacterId.CardKing)
+            else if (string.Equals(characterId, "CardKing", System.StringComparison.OrdinalIgnoreCase))
             {
                 companionManager?.SpawnStarterCompanion("comp_primitive");
             }
@@ -287,6 +297,8 @@ namespace BizarreBrigade.Gameplay
             float mult = player != null ? player.Stats.Get(StatType.ScoreMultiplier) : 1f;
             int basePts = enemy != null ? enemy.RewardScore : 100;
             Score += Mathf.RoundToInt(basePts * mult);
+            player?.NotifyEnemyKilled(enemy);
+            companionManager?.NotifyEnemyKilled(enemy);
         }
 
         public void ForceEndCurrentWave()
@@ -316,6 +328,8 @@ namespace BizarreBrigade.Gameplay
             int harvesting = player != null ? player.Stats.GetInt(StatType.Harvesting) : 0;
             int companionGold = companionManager != null ? companionManager.GetEndOfWaveCompanionGold() : 0;
             Shop.AddGold(harvesting + companionGold);
+            player?.NotifyWaveEnd(Shop);
+            companionManager?.NotifyWaveEnd(Shop);
 
             bool isBlackMarket = ForceNextBlackMarket || (StateMachine.CurrentWave >= 2 && Random.value < 0.35f);
             ForceNextBlackMarket = false;

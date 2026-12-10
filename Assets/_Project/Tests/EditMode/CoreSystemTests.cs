@@ -255,5 +255,42 @@ namespace BizarreBrigade.Tests.EditMode
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
             }
         }
+
+        [Test]
+        public void ModularCore_CustomCurrencyAndCustomStat_WorkWithBoundaryClamps()
+        {
+            ConfigDatabase.ClearCache();
+            var db = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
+            Assert.AreEqual(0, db.ValidationErrors.Count, string.Join("\n", db.ValidationErrors));
+            Assert.GreaterOrEqual(db.Currencies.Count, 5);
+            Assert.GreaterOrEqual(db.CustomStats.Count, 3);
+            Assert.GreaterOrEqual(db.Characters.Count, 4);
+
+            // Dynamic custom currency wallet & purchase gate
+            var shop = new ShopLogic(initialGold: 10);
+            shop.AddCurrency("void_token", 5);
+            Assert.AreEqual(5, shop.GetCurrency("void_token"));
+
+            shop.SetSlot(0, new ShopOffer("void_relic", "Void Relic", 4, false, "void_token"));
+            var ok = shop.TryPurchase(0, 0f, 0, 6, currentHP: 20, maxHP: 20, out _, out _);
+            Assert.AreEqual(ShopPurchaseResult.Success, ok);
+            Assert.AreEqual(1, shop.GetCurrency("void_token"));
+
+            shop.SetSlot(0, new ShopOffer("void_relic", "Void Relic", 4, false, "void_token"));
+            var insufficient = shop.TryPurchase(0, 0f, 0, 6, currentHP: 20, maxHP: 20, out _, out _);
+            Assert.AreEqual(ShopPurchaseResult.InsufficientFunds, insufficient);
+            Assert.AreEqual(1, shop.GetCurrency("void_token"));
+
+            // Open custom specialized stat registration & upper/lower clamping
+            var stats = new StatContainer();
+            stats.RegisterCustomStat("anomaly_mastery", 0.1f, 0f, 0.5f, isPercent: true);
+            Assert.AreEqual(0.1f, stats.GetByKey("anomaly_mastery"), 0.0001f);
+
+            stats.AddStatModifierByKey("anomaly_mastery", ModifierType.Flat, 0.25f);
+            Assert.AreEqual(0.35f, stats.GetByKey("anomaly_mastery"), 0.0001f);
+
+            stats.AddStatModifierByKey("anomaly_mastery", ModifierType.Flat, 1.0f);
+            Assert.AreEqual(0.5f, stats.GetByKey("anomaly_mastery"), 0.0001f);
+        }
     }
 }

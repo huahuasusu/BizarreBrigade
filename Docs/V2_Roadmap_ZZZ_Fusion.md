@@ -205,23 +205,31 @@ flowchart LR
 
 ## 3. 工程数据驱动架构、TA 与 SDET 升级规划
 
-### 3.1 从硬编码迈向 JSON 数据驱动
+### 3.1 从硬编码迈向高自由度模块化与 JSON 数据驱动
 
-把原先写在 [CompanionManager.cs](file:///C:/Users/hua/.gemini/antigravity/scratch/BizarreBrigade/Assets/_Project/Scripts/Gameplay/CompanionManager.cs) 的硬编码目录彻底外置，目录结构如下：
+把原先写在 [CompanionManager.cs](file:///C:/Users/hua/.gemini/antigravity/scratch/BizarreBrigade/Assets/_Project/Scripts/Gameplay/CompanionManager.cs)、[PlayerController.cs](file:///C:/Users/hua/.gemini/antigravity/scratch/BizarreBrigade/Assets/_Project/Scripts/Gameplay/PlayerController.cs) 与 [ShopLogic.cs](file:///C:/Users/hua/.gemini/antigravity/scratch/BizarreBrigade/Assets/_Project/Scripts/Core/ShopLogic.cs) 的硬编码目录、货币、特化属性与攻击分支彻底外置并模块化，目录结构如下：
 ```text
 Assets/StreamingAssets/Configs/
-├── companions.json   # 旅伴ID、元素属性(Physical/Fire/Ice/Electric/Ether)、1~3星数值、羁绊Tags
-├── items.json        # 常规与黑市遗物词条、孤狼独享词条
+├── currencies.json   # 动态基础货币注册表（金币/钻石/空洞晶核 void_token 等，自动生成 HUD 与商店币种）
+├── stats.json        # 开放特化属性注册表（如异常精通、孤狼增伤、失衡效率，自动同步 [K] 详情面板）
+├── characters.json   # 模块化主角配置（含初始属性、自定义属性与可插拔行为模块积木数组）
+├── companions.json   # 旅伴配置（元素属性、1~3星数值、羁绊Tags、商店货币与行为模块数组）
+├── items.json        # 常规与黑市遗物词条（支持自定义 statId 与动态币种购买）
 ├── resonia.json      # ZZZ 鸣徽流派、单卡效果与4件套觉醒ID
 ├── enemies.json      # 怪物行为原型(Slime/Charger/Shooter/Bomber/Elite/Boss)、Daze上限、悬赏掉落
 └── waves.json        # 1~10波 + 无尽成长公式、精英/Boss 刷出时间点
 ```
 
+**开放式可扩展核心（无需改旧代码即可新增货币/属性/机制）**：
+* `ShopLogic` 动态字典钱包与 `DropManager.SpawnCurrency(currencyId, ...)`：新增货币只需写入 `currencies.json`，商店定价、关卡掉落、波末磁吸与顶部 HUD 自动生效。
+* `StatContainer` 开放 Key-Value 注册表：支持通过 `stats.json` 注册任意特化属性与上下限，`[K]` 面板自动渲染。
+* **反射自动发现行为引擎（`AbilityModuleCore.cs` + `BuiltInAbilityModules.cs`）**：使用 `[AbilityModule]` / `[ModuleParam]` 特性标注任意新机制（内置 `single_orb`、`fan_spread`、`chain_lightning`、`piercing_laser`、`melee_cleave`、`orbit_satellite`、`launch_whirlwind`、`launch_spiral_nova`、`shadow_blink`、`periodic_drop_currency`、`on_kill_stack`、`wave_end_income` 等 12 个模块），`Content Studio` 通过反射自动发现并生成参数表单，同时提供**一键 C# 模块脚本脚手架生成器**。
+
 **Core 纯逻辑层新增模块（继续保持零 `MonoBehaviour` 依赖，全部支持 EditMode 秒级单测）**：
 * `DazeSystem.cs`：失衡累积、易伤倍率与 `5.0s` 瘫痪状态机。
 * `AnomalySystem.cs`：五系异常积蓄槽、状态持续与 **`Disorder` 紊乱结算公式**。
 * `DecibelSystem.cs`：喧响值 `0~3000` 累计、终结技消耗与波次 S/A/B 评级结算。
-* `ConfigDatabase.cs`：统一读取解析 JSON 配表并提供强类型索引。
+* `ConfigDatabase.cs`：统一读取解析全套 JSON 配表并提供跨表一致性门禁校验。
 
 ### 3.2 TA（技术美术）V2.0 升级规格
 1. **Hitstop 顿帧调度器**：统一管理 `0.05s ~ 0.12s` 短暂顿帧与微震耦合（不卡死音频）。
@@ -247,8 +255,8 @@ Assets/StreamingAssets/Configs/
 
 | 阶段 | 状态 | 核心交付物 | 阶段验收标准 |
 | :--- | :--- | :--- | :--- |
-| **P0：版本封存与隔离** | **✅ 已完成** | Git `v1.0.0` Tag、`v1.0-release`、`v2.0-dev` 分支及 `Builds/V1.0_Release/` | 已推送 GitHub，随时可无损切回 V1.0 |
-| **P1：JSON 配表底座 + 多兵种生态 + 模板化开发工坊** | **🚧 代码已落地（待 Unity 验收）** | `Configs/*.json` 解析与 `QA Gate` 扩展、**`ContentStudioWindow`（旅伴/怪物/遗物可视化模板工坊）** + 冲锋怪、射手、自爆虫、盾卫精英 | 4 种新怪行为清晰；工坊支持零手写 JSON 一键派生新角色/怪物；`TC-23` 与往返单测通过 |
+| **P0：版本封存与隔离** | **✅ 已完成** | Git `main`（`v1.0.0` Tag）、`v2.0-dev` 开发分支及 `Builds/V1.0_Release/` | 已推送 GitHub 并清理冗余分支，随时可无损切回 V1.0 |
+| **P1：JSON 配表底座 + 多兵种生态 + 高自由度模块化开发工坊** | **🚧 代码已落地（待 Unity 验收）** | 8 张开放配表 + **反射 `[AbilityModule]` 行为引擎（12 个内置积木）** + 6 页签 **`ContentStudioWindow`（含货币/属性/脚本一键生成）** + `QA Gate` + 冲锋怪/射手/自爆虫/盾卫精英 | 零手写 JSON/代码分支即可派生新货币、新属性、新机制与新角色/旅伴/怪物；`TC-23` 与模块化单测通过 |
 | **P2：键鼠博弈 + 弹反闪避 + 失衡连携 + 孤狼单通** | 待启动 | `左键/右键/Space/Q/R` 键鼠适配、Hitstop、子弹时间、失衡条、连携 QTE、孤狼契约 | 旅伴流与单通流手感流畅；`TC-18 / TC-19 / TC-22` 全绿 |
 | **P3：五系异常紊乱 + 三合一升星 + 鸣徽** | 待启动 | 五大异常与 `Disorder` 结算、`1★~3★` 合成蜕变、波后鸣徽三选一 | 混搭异常与升星质变爽感明显；`TC-20 / TC-21` 全绿 |
 | **P4：TA Shader + 喧响大招 + 无尽与图鉴** | 待启动 | 描边/溶解 Shader、喧响 `R` 大招、S/A/B 评级、Wave 11+ 无尽、局外图鉴与 V2.0 `.exe` | 全回归测试通过；打出独立 `Builds/V2.0_Playable/` 成品 |

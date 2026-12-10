@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BizarreBrigade.Core;
 using BizarreBrigade.Gameplay;
+using BizarreBrigade.Gameplay.Modules;
 using UnityEditor;
 using UnityEngine;
 
@@ -86,6 +87,7 @@ namespace BizarreBrigade.Editor
         private void ValidateJsonConfigs()
         {
             ConfigDatabase.ClearCache();
+            AbilityModuleRegistry.Refresh();
             var db = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
             int beforeCount = _errors.Count;
 
@@ -94,12 +96,20 @@ namespace BizarreBrigade.Editor
                 _errors.Add(db.ValidationErrors[i]);
             }
 
+            foreach (var ch in db.Characters)
+            {
+                if (!Enum.TryParse<PixelSpriteKind>(ch.spriteKind, out _))
+                    _errors.Add($"[characters.json] {ch.id} 无效精灵枚举: {ch.spriteKind}");
+                ValidateModuleConfigs("characters.json", ch.id, ch.modules);
+            }
+
             foreach (var c in db.Companions)
             {
                 if (!Enum.TryParse<PixelSpriteKind>(c.spriteKind, out _))
                     _errors.Add($"[companions.json] {c.id} 无效精灵枚举: {c.spriteKind}");
                 if (!Enum.TryParse<LaunchEffectType>(c.launchEffect, out _))
                     _errors.Add($"[companions.json] {c.id} 无效敲飞效果枚举: {c.launchEffect}");
+                ValidateModuleConfigs("companions.json", c.id, c.modules);
             }
             foreach (var item in db.Items)
             {
@@ -114,7 +124,20 @@ namespace BizarreBrigade.Editor
 
             if (_errors.Count == beforeCount)
             {
-                _passes.Add($"JSON 外部配置与跨表校验通过（旅伴 {db.Companions.Count} | 遗物 {db.Items.Count} | 敌人 {db.Enemies.Count} | 波次 {db.Waves.Count}）");
+                _passes.Add($"JSON 7表联动 & 反射模块校验通过（货币 {db.Currencies.Count} | 自定义属性 {db.CustomStats.Count} | 主角 {db.Characters.Count} | 旅伴 {db.Companions.Count} | 遗物 {db.Items.Count} | 敌人 {db.Enemies.Count} | 波次 {db.Waves.Count} | 注册积木 {AbilityModuleRegistry.All.Count}）");
+            }
+        }
+
+        private void ValidateModuleConfigs(string fileName, string ownerId, AbilityModuleConfigDto[] modules)
+        {
+            if (modules == null) return;
+            for (int i = 0; i < modules.Length; i++)
+            {
+                var m = modules[i];
+                if (!AbilityModuleRegistry.IsRegistered(m.moduleId))
+                {
+                    _errors.Add($"[{fileName}] {ownerId} 引用了未注册的积木模块 ID: {m.moduleId}");
+                }
             }
         }
 

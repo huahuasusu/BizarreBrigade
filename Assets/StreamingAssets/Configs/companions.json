@@ -46,7 +46,18 @@
       "launchEffect": "ArcaneNova",
       "spriteKind": "CompShaman",
       "currency": "Gold",
-      "isBlackMarket": false
+      "isBlackMarket": false,
+      "modules": [
+        {
+          "moduleId": "fan_spread",
+          "parameters": [
+            { "key": "count", "value": 2.0, "textValue": "" },
+            { "key": "spreadDeg", "value": 20.0, "textValue": "" },
+            { "key": "pierce", "value": 0.0, "textValue": "" },
+            { "key": "appliesSlow", "value": 0.0, "textValue": "" }
+          ]
+        }
+      ]
     },
     {
       "id": "comp_fox",
@@ -126,7 +137,17 @@
       "launchEffect": "StandardBump",
       "spriteKind": "CompCat",
       "currency": "Gold",
-      "isBlackMarket": false
+      "isBlackMarket": false,
+      "modules": [
+        {
+          "moduleId": "periodic_drop_currency",
+          "parameters": [
+            { "key": "interval", "value": 6.0, "textValue": "" },
+            { "key": "amount", "value": 1.0, "textValue": "" },
+            { "key": "currencyId", "value": 0.0, "textValue": "gold" }
+          ]
+        }
+      ]
     },
     {
       "id": "bm_assassin",
@@ -142,7 +163,17 @@
       "launchEffect": "WhirlwindSlash",
       "spriteKind": "CompShadow",
       "currency": "Diamond",
-      "isBlackMarket": true
+      "isBlackMarket": true,
+      "modules": [
+        {
+          "moduleId": "shadow_blink",
+          "parameters": [
+            { "key": "cooldown", "value": 2.2, "textValue": "" },
+            { "key": "minDist", "value": 2.6, "textValue": "" },
+            { "key": "maxDist", "value": 8.5, "textValue": "" }
+          ]
+        }
+      ]
     },
     {
       "id": "bm_abyss_eye",

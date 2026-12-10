@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using BizarreBrigade.Core;
 using BizarreBrigade.Gameplay;
+using BizarreBrigade.Gameplay.Modules;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -257,6 +258,50 @@ namespace BizarreBrigade.Tests.PlayMode
             int hpMid = shieldElite.CurrentHP;
             shieldElite.TakeDamage(20, shieldElite.transform.position + Vector3.left * 2f);
             Assert.AreEqual(20, hpMid - shieldElite.CurrentHP);
+
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator ModularEngine_ReflectionModulesAndCustomCurrencyDrop_WorkEndToEnd()
+        {
+            AbilityModuleRegistry.Refresh();
+            Assert.GreaterOrEqual(AbilityModuleRegistry.All.Count, 12);
+            Assert.IsTrue(AbilityModuleRegistry.IsRegistered("chain_lightning"));
+            Assert.IsTrue(AbilityModuleRegistry.IsRegistered("periodic_drop_currency"));
+
+            var root = new GameObject("TestModularRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(initialGold: 0);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+
+            player.ApplyCharacter("ThunderRanger");
+            Assert.AreEqual(0.2f, player.Stats.GetByKey("anomaly_mastery"), 0.0001f);
+
+            enemyMgr.TrySpawnAroundPlayer(hp: 100, speed: 0f, contactDmg: 0f, immediate: true);
+            dropMgr.SpawnCurrency("void_token", player.transform.position + Vector3.right * 3f, 2);
+
+            yield return null;
+            player.Tick(0.8f);
+            dropMgr.CollectAllAtWaveEnd();
+
+            for (int i = 0; i < 40; i++)
+            {
+                dropMgr.Tick(0.05f);
+            }
+
+            Assert.GreaterOrEqual(shop.GetCurrency("void_token"), 2);
 
             enemyMgr.ClearAll(dropLoot: false);
             Object.Destroy(root);

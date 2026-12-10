@@ -28,6 +28,102 @@ namespace BizarreBrigade.Core
     }
 
     [Serializable]
+    public sealed class ModuleParamDto
+    {
+        public string key;
+        public float value;
+        public string textValue;
+    }
+
+    [Serializable]
+    public sealed class AbilityModuleConfigDto
+    {
+        public string moduleId;
+        public ModuleParamDto[] parameters;
+
+        public float GetFloat(string key, float fallback = 0f)
+        {
+            if (parameters == null) return fallback;
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (string.Equals(parameters[i].key, key, StringComparison.OrdinalIgnoreCase))
+                    return parameters[i].value;
+            }
+            return fallback;
+        }
+
+        public int GetInt(string key, int fallback = 0) => Mathf.RoundToInt(GetFloat(key, fallback));
+
+        public string GetString(string key, string fallback = "")
+        {
+            if (parameters == null) return fallback;
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (string.Equals(parameters[i].key, key, StringComparison.OrdinalIgnoreCase))
+                    return string.IsNullOrEmpty(parameters[i].textValue) ? fallback : parameters[i].textValue;
+            }
+            return fallback;
+        }
+    }
+
+    [Serializable]
+    public sealed class CurrencyConfigDto
+    {
+        public string id;
+        public string displayName;
+        public string colorHex;
+        public bool showInHud;
+        public bool isSacrifice;
+    }
+
+    [Serializable]
+    public sealed class CurrencyConfigTable
+    {
+        public CurrencyConfigDto[] currencies;
+    }
+
+    [Serializable]
+    public sealed class StatConfigDto
+    {
+        public string id;
+        public string displayName;
+        public float baseValue;
+        public float minValue;
+        public float maxValue;
+        public bool isPercent;
+        public bool showInPanel;
+    }
+
+    [Serializable]
+    public sealed class StatConfigTable
+    {
+        public StatConfigDto[] stats;
+    }
+
+    [Serializable]
+    public sealed class CharacterConfigDto
+    {
+        public string id;
+        public string displayName;
+        public string subtitle;
+        public string spriteKind;
+        public string colorHex;
+        public bool disableAutoAttack;
+        public bool shareStatsToCompanions;
+        public float shareRatio;
+        public string starterCompanionId;
+        public ItemModifierDto[] lockedStats;
+        public ItemModifierDto[] modifiers;
+        public AbilityModuleConfigDto[] modules;
+    }
+
+    [Serializable]
+    public sealed class CharacterConfigTable
+    {
+        public CharacterConfigDto[] characters;
+    }
+
+    [Serializable]
     public sealed class CompanionConfigDto
     {
         public string id;
@@ -43,7 +139,13 @@ namespace BizarreBrigade.Core
         public string launchEffect;
         public string spriteKind;
         public string currency;
+        public string currencyId;
         public bool isBlackMarket;
+        public AbilityModuleConfigDto[] modules;
+
+        public string EffectiveCurrencyId => !string.IsNullOrWhiteSpace(currencyId)
+            ? currencyId.Trim().ToLowerInvariant()
+            : (Enum.TryParse<CurrencyType>(currency, out var ct) ? ShopLogic.ToCurrencyId(ct) : "gold");
     }
 
     [Serializable]
@@ -70,8 +172,13 @@ namespace BizarreBrigade.Core
         public string colorHex;
         public string spriteKind;
         public string currency;
+        public string currencyId;
         public bool isBlackMarket;
         public ItemModifierDto[] modifiers;
+
+        public string EffectiveCurrencyId => !string.IsNullOrWhiteSpace(currencyId)
+            ? currencyId.Trim().ToLowerInvariant()
+            : (Enum.TryParse<CurrencyType>(currency, out var ct) ? ShopLogic.ToCurrencyId(ct) : "gold");
     }
 
     [Serializable]
@@ -143,12 +250,18 @@ namespace BizarreBrigade.Core
     {
         private static ConfigDatabase _default;
 
+        public IReadOnlyList<CurrencyConfigDto> Currencies { get; private set; } = Array.Empty<CurrencyConfigDto>();
+        public IReadOnlyList<StatConfigDto> CustomStats { get; private set; } = Array.Empty<StatConfigDto>();
+        public IReadOnlyList<CharacterConfigDto> Characters { get; private set; } = Array.Empty<CharacterConfigDto>();
         public IReadOnlyList<CompanionConfigDto> Companions { get; private set; } = Array.Empty<CompanionConfigDto>();
         public IReadOnlyList<ItemConfigDto> Items { get; private set; } = Array.Empty<ItemConfigDto>();
         public IReadOnlyList<EnemyConfigDto> Enemies { get; private set; } = Array.Empty<EnemyConfigDto>();
         public IReadOnlyList<WaveConfigDto> Waves { get; private set; } = Array.Empty<WaveConfigDto>();
         public IReadOnlyList<string> ValidationErrors { get; private set; } = Array.Empty<string>();
 
+        private readonly Dictionary<string, CurrencyConfigDto> _currenciesById = new Dictionary<string, CurrencyConfigDto>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, StatConfigDto> _customStatsById = new Dictionary<string, StatConfigDto>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CharacterConfigDto> _charactersById = new Dictionary<string, CharacterConfigDto>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, EnemyConfigDto> _enemiesById = new Dictionary<string, EnemyConfigDto>();
         private readonly Dictionary<int, WaveConfigDto> _wavesByNumber = new Dictionary<int, WaveConfigDto>();
 
@@ -170,9 +283,15 @@ namespace BizarreBrigade.Core
             List<CompanionConfigDto> companions,
             List<ItemConfigDto> items,
             List<EnemyConfigDto> enemies,
-            List<WaveConfigDto> waves)
+            List<WaveConfigDto> waves,
+            List<CharacterConfigDto> characters = null,
+            List<CurrencyConfigDto> currencies = null,
+            List<StatConfigDto> customStats = null)
         {
             Directory.CreateDirectory(configDir);
+            if (currencies != null) WriteJsonTable(configDir, "currencies.json", new CurrencyConfigTable { currencies = currencies.ToArray() });
+            if (customStats != null) WriteJsonTable(configDir, "stats.json", new StatConfigTable { stats = customStats.ToArray() });
+            if (characters != null) WriteJsonTable(configDir, "characters.json", new CharacterConfigTable { characters = characters.ToArray() });
             if (companions != null) WriteJsonTable(configDir, "companions.json", new CompanionConfigTable { companions = companions.ToArray() });
             if (items != null) WriteJsonTable(configDir, "items.json", new ItemConfigTable { items = items.ToArray() });
             if (enemies != null) WriteJsonTable(configDir, "enemies.json", new EnemyConfigTable { enemies = enemies.ToArray() });
@@ -185,6 +304,31 @@ namespace BizarreBrigade.Core
             string path = Path.Combine(dir, fileName);
             string json = JsonUtility.ToJson(table, prettyPrint: true);
             File.WriteAllText(path, json + Environment.NewLine);
+        }
+
+        public CurrencyConfigDto GetCurrency(string id) =>
+            id != null && _currenciesById.TryGetValue(id, out var dto) ? dto : null;
+
+        public StatConfigDto GetCustomStat(string id) =>
+            id != null && _customStatsById.TryGetValue(id, out var dto) ? dto : null;
+
+        public CharacterConfigDto GetCharacter(string id) =>
+            id != null && _charactersById.TryGetValue(id, out var dto) ? dto : null;
+
+        public bool IsValidStatKey(string statId)
+        {
+            if (string.IsNullOrWhiteSpace(statId)) return false;
+            return Enum.TryParse<StatType>(statId, true, out _) || _customStatsById.ContainsKey(statId);
+        }
+
+        public bool IsValidCurrencyId(string currencyId)
+        {
+            if (string.IsNullOrWhiteSpace(currencyId)) return false;
+            if (_currenciesById.ContainsKey(currencyId)) return true;
+            return currencyId.Equals("gold", StringComparison.OrdinalIgnoreCase)
+                || currencyId.Equals("diamond", StringComparison.OrdinalIgnoreCase)
+                || currencyId.Equals("current_hp", StringComparison.OrdinalIgnoreCase)
+                || currencyId.Equals("max_hp", StringComparison.OrdinalIgnoreCase);
         }
 
         public EnemyConfigDto GetEnemy(string id)
@@ -236,12 +380,43 @@ namespace BizarreBrigade.Core
             var errors = new List<string>();
             var seenIds = new HashSet<string>();
 
+            // 0. Registries: Currencies, Custom Stats, Characters
+            if (File.Exists(Path.Combine(configDir, "currencies.json")))
+            {
+                var currTable = ReadJsonFile<CurrencyConfigTable>(configDir, "currencies.json", errors);
+                if (currTable != null && currTable.currencies != null)
+                {
+                    db.Currencies = currTable.currencies;
+                    ValidateCurrencies(currTable.currencies, db._currenciesById, errors);
+                }
+            }
+
+            if (File.Exists(Path.Combine(configDir, "stats.json")))
+            {
+                var statTable = ReadJsonFile<StatConfigTable>(configDir, "stats.json", errors);
+                if (statTable != null && statTable.stats != null)
+                {
+                    db.CustomStats = statTable.stats;
+                    ValidateCustomStats(statTable.stats, db._customStatsById, errors);
+                }
+            }
+
+            if (File.Exists(Path.Combine(configDir, "characters.json")))
+            {
+                var charTable = ReadJsonFile<CharacterConfigTable>(configDir, "characters.json", errors);
+                if (charTable != null && charTable.characters != null)
+                {
+                    db.Characters = charTable.characters;
+                    ValidateCharacters(charTable.characters, db, errors);
+                }
+            }
+
             // 1. Companions
             var compTable = ReadJsonFile<CompanionConfigTable>(configDir, "companions.json", errors);
             if (compTable != null && compTable.companions != null)
             {
                 db.Companions = compTable.companions;
-                ValidateCompanions(compTable.companions, seenIds, errors);
+                ValidateCompanions(compTable.companions, db, seenIds, errors);
             }
             else if (compTable != null)
             {
@@ -253,7 +428,7 @@ namespace BizarreBrigade.Core
             if (itemTable != null && itemTable.items != null)
             {
                 db.Items = itemTable.items;
-                ValidateItems(itemTable.items, seenIds, errors);
+                ValidateItems(itemTable.items, db, seenIds, errors);
             }
             else if (itemTable != null)
             {
@@ -315,12 +490,54 @@ namespace BizarreBrigade.Core
             }
         }
 
-        private static void ValidateCompanions(CompanionConfigDto[] list, HashSet<string> seenIds, List<string> errors)
+        private static void ValidateCurrencies(CurrencyConfigDto[] list, Dictionary<string, CurrencyConfigDto> byId, List<string> errors)
         {
             for (int i = 0; i < list.Length; i++)
             {
                 var c = list[i];
-                if (!ValidateCommonEntry("companions.json", c.id, c.displayName, c.basePrice, c.colorHex, c.currency, c.isBlackMarket, seenIds, errors))
+                if (string.IsNullOrWhiteSpace(c.id)) { errors.Add($"[currencies.json] 第 {i} 条缺少 id"); continue; }
+                if (byId.ContainsKey(c.id)) { errors.Add($"[currencies.json] 重复货币 ID: {c.id}"); continue; }
+                byId[c.id] = c;
+                if (string.IsNullOrWhiteSpace(c.displayName)) errors.Add($"[currencies.json] {c.id} 缺少 displayName");
+                if (!ColorUtility.TryParseHtmlString(c.colorHex, out _)) errors.Add($"[currencies.json] {c.id} 非法颜色值: {c.colorHex}");
+            }
+        }
+
+        private static void ValidateCustomStats(StatConfigDto[] list, Dictionary<string, StatConfigDto> byId, List<string> errors)
+        {
+            for (int i = 0; i < list.Length; i++)
+            {
+                var s = list[i];
+                if (string.IsNullOrWhiteSpace(s.id)) { errors.Add($"[stats.json] 第 {i} 条缺少 id"); continue; }
+                if (byId.ContainsKey(s.id)) { errors.Add($"[stats.json] 重复属性 ID: {s.id}"); continue; }
+                byId[s.id] = s;
+                if (string.IsNullOrWhiteSpace(s.displayName)) errors.Add($"[stats.json] {s.id} 缺少 displayName");
+                if (s.minValue > s.maxValue) errors.Add($"[stats.json] {s.id} 最小值大于最大值");
+            }
+        }
+
+        private static void ValidateCharacters(CharacterConfigDto[] list, ConfigDatabase db, List<string> errors)
+        {
+            for (int i = 0; i < list.Length; i++)
+            {
+                var ch = list[i];
+                if (string.IsNullOrWhiteSpace(ch.id)) { errors.Add($"[characters.json] 第 {i} 条缺少 id"); continue; }
+                if (db._charactersById.ContainsKey(ch.id)) { errors.Add($"[characters.json] 重复角色 ID: {ch.id}"); continue; }
+                db._charactersById[ch.id] = ch;
+
+                if (string.IsNullOrWhiteSpace(ch.displayName)) errors.Add($"[characters.json] {ch.id} 缺少 displayName");
+                if (!ColorUtility.TryParseHtmlString(ch.colorHex, out _)) errors.Add($"[characters.json] {ch.id} 非法颜色值: {ch.colorHex}");
+                ValidateModifierArray("characters.json", ch.id, ch.modifiers, db, errors);
+                ValidateModifierArray("characters.json", ch.id, ch.lockedStats, db, errors);
+            }
+        }
+
+        private static void ValidateCompanions(CompanionConfigDto[] list, ConfigDatabase db, HashSet<string> seenIds, List<string> errors)
+        {
+            for (int i = 0; i < list.Length; i++)
+            {
+                var c = list[i];
+                if (!ValidateCommonEntry("companions.json", c.id, c.displayName, c.basePrice, c.colorHex, c.EffectiveCurrencyId, c.isBlackMarket, db, seenIds, errors))
                     continue;
                 if (c.baseCooldown < 0.05f) errors.Add($"[companions.json] {c.id} 冷却过低 ({c.baseCooldown}s < 0.05s)");
                 if (c.tags == null || c.tags.Length == 0) errors.Add($"[companions.json] {c.id} 缺少羁绊标签 tags");
@@ -337,22 +554,27 @@ namespace BizarreBrigade.Core
             }
         }
 
-        private static void ValidateItems(ItemConfigDto[] list, HashSet<string> seenIds, List<string> errors)
+        private static void ValidateItems(ItemConfigDto[] list, ConfigDatabase db, HashSet<string> seenIds, List<string> errors)
         {
             for (int i = 0; i < list.Length; i++)
             {
                 var item = list[i];
-                if (!ValidateCommonEntry("items.json", item.id, item.displayName, item.basePrice, item.colorHex, item.currency, item.isBlackMarket, seenIds, errors))
+                if (!ValidateCommonEntry("items.json", item.id, item.displayName, item.basePrice, item.colorHex, item.EffectiveCurrencyId, item.isBlackMarket, db, seenIds, errors))
                     continue;
-                if (item.modifiers == null) continue;
-                for (int m = 0; m < item.modifiers.Length; m++)
-                {
-                    var mod = item.modifiers[m];
-                    if (!Enum.TryParse<StatType>(mod.stat, out _))
-                        errors.Add($"[items.json] {item.id} 无效属性枚举: {mod.stat}");
-                    if (!Enum.TryParse<ModifierType>(mod.type, out _))
-                        errors.Add($"[items.json] {item.id} 无效加成类型: {mod.type}");
-                }
+                ValidateModifierArray("items.json", item.id, item.modifiers, db, errors);
+            }
+        }
+
+        private static void ValidateModifierArray(string fileName, string ownerId, ItemModifierDto[] modifiers, ConfigDatabase db, List<string> errors)
+        {
+            if (modifiers == null) return;
+            for (int m = 0; m < modifiers.Length; m++)
+            {
+                var mod = modifiers[m];
+                if (!db.IsValidStatKey(mod.stat))
+                    errors.Add($"[{fileName}] {ownerId} 引用了未注册属性: {mod.stat}");
+                if (!Enum.TryParse<ModifierType>(mod.type, out _))
+                    errors.Add($"[{fileName}] {ownerId} 无效加成类型: {mod.type}");
             }
         }
 
@@ -417,7 +639,7 @@ namespace BizarreBrigade.Core
 
         private static bool ValidateCommonEntry(
             string fileName, string id, string displayName, int basePrice,
-            string colorHex, string currencyStr, bool isBlackMarket,
+            string colorHex, string effectiveCurrencyId, bool isBlackMarket, ConfigDatabase db,
             HashSet<string> seenIds, List<string> errors)
         {
             if (string.IsNullOrWhiteSpace(id))
@@ -433,9 +655,9 @@ namespace BizarreBrigade.Core
             if (string.IsNullOrWhiteSpace(displayName)) errors.Add($"[{fileName}] {id} 缺少 displayName");
             if (basePrice <= 0) errors.Add($"[{fileName}] {id} 价格非法 ({basePrice} <= 0)");
             if (!ColorUtility.TryParseHtmlString(colorHex, out _)) errors.Add($"[{fileName}] {id} 非法颜色值: {colorHex}");
-            if (!Enum.TryParse<CurrencyType>(currencyStr, out var currency))
-                errors.Add($"[{fileName}] {id} 无效货币枚举: {currencyStr}");
-            else if (isBlackMarket && currency == CurrencyType.Gold)
+            if (!db.IsValidCurrencyId(effectiveCurrencyId))
+                errors.Add($"[{fileName}] {id} 引用了未注册货币 ID: {effectiveCurrencyId}");
+            else if (isBlackMarket && string.Equals(effectiveCurrencyId, "gold", StringComparison.OrdinalIgnoreCase))
                 errors.Add($"[{fileName}] 黑市商品 {id} 错误地使用了普通金币");
             return true;
         }

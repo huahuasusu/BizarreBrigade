@@ -1,0 +1,39 @@
+{
+  "currencies": [
+    {
+      "id": "gold",
+      "displayName": "金币",
+      "colorHex": "#FFD43B",
+      "showInHud": true,
+      "isSacrifice": false
+    },
+    {
+      "id": "diamond",
+      "displayName": "钻石",
+      "colorHex": "#4CD8FF",
+      "showInHud": true,
+      "isSacrifice": false
+    },
+    {
+      "id": "void_token",
+      "displayName": "空洞晶核",
+      "colorHex": "#C86BFF",
+      "showInHud": true,
+      "isSacrifice": false
+    },
+    {
+      "id": "current_hp",
+      "displayName": "当前生命",
+      "colorHex": "#FF4D4D",
+      "showInHud": false,
+      "isSacrifice": true
+    },
+    {
+      "id": "max_hp",
+      "displayName": "生命上限",
+      "colorHex": "#D92659",
+      "showInHud": false,
+      "isSacrifice": true
+    }
+  ]
+}

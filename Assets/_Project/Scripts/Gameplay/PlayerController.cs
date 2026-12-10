@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using BizarreBrigade.Core;
+using BizarreBrigade.Gameplay.Modules;
 using UnityEngine;
 
 namespace BizarreBrigade.Gameplay
@@ -22,6 +24,8 @@ namespace BizarreBrigade.Gameplay
 
         public StatContainer Stats { get; } = new StatContainer();
         public CharacterId SelectedCharacter { get; private set; } = CharacterId.AGong;
+        public string SelectedCharacterId { get; private set; } = "AGong";
+        public CharacterConfigDto CharacterConfig { get; private set; }
         public bool DisableAutoAttack { get; private set; }
         public bool ShareStatsToCompanions { get; private set; }
         public int CurrentHP { get; private set; }
@@ -48,16 +52,84 @@ namespace BizarreBrigade.Gameplay
         private bool _lastFeedbackWasDodge;
         private EnemyManager _enemyManager;
         private ProjectileManager _projectileManager;
+        private DropManager _dropManager;
         private CameraFollow2D _camFollow;
+        private readonly List<BoundModuleInstance> _boundModules = new List<BoundModuleInstance>();
 
         public void ApplyCharacter(CharacterId character)
         {
-            SelectedCharacter = character;
+            ApplyCharacter(character.ToString());
+        }
+
+        public void ApplyCharacter(string characterId)
+        {
+            SelectedCharacterId = string.IsNullOrWhiteSpace(characterId) ? "AGong" : characterId;
+            if (Enum.TryParse<CharacterId>(SelectedCharacterId, true, out var enumChar))
+            {
+                SelectedCharacter = enumChar;
+            }
+            else
+            {
+                SelectedCharacter = CharacterId.AGong;
+            }
+
+            CleanupBoundModules();
             Stats.UnlockStat(StatType.MoveSpeed);
+            Stats.RemoveModifiersFromSource(this);
             DisableAutoAttack = false;
             ShareStatsToCompanions = false;
 
-            if (character == CharacterId.DaiDai)
+            var db = ConfigDatabase.GetOrLoadDefault();
+            foreach (var cs in db.CustomStats)
+            {
+                Stats.RegisterCustomStat(cs.id, cs.baseValue, cs.minValue, cs.maxValue, cs.isPercent);
+            }
+
+            CharacterConfigDto cfg = db.GetCharacter(SelectedCharacterId);
+            CharacterConfig = cfg;
+
+            if (cfg != null)
+            {
+                DisableAutoAttack = cfg.disableAutoAttack;
+                ShareStatsToCompanions = cfg.shareStatsToCompanions;
+
+                if (cfg.lockedStats != null)
+                {
+                    for (int i = 0; i < cfg.lockedStats.Length; i++)
+                    {
+                        Stats.LockStatByKey(cfg.lockedStats[i].stat, cfg.lockedStats[i].value);
+                    }
+                }
+                if (cfg.modifiers != null)
+                {
+                    for (int i = 0; i < cfg.modifiers.Length; i++)
+                    {
+                        var m = cfg.modifiers[i];
+                        ModifierType mt = Enum.TryParse<ModifierType>(m.type, true, out var parsed) ? parsed : ModifierType.Flat;
+                        Stats.AddStatModifierByKey(m.stat, mt, m.value, this);
+                    }
+                }
+                if (cfg.modules != null)
+                {
+                    for (int i = 0; i < cfg.modules.Length; i++)
+                    {
+                        var modDto = cfg.modules[i];
+                        var instance = AbilityModuleRegistry.CreateInstance(modDto.moduleId);
+                        if (instance == null) continue;
+                        var ctx = new AbilityContext
+                        {
+                            OwnerTransform = transform,
+                            Player = this,
+                            EnemyManager = _enemyManager,
+                            ProjectileManager = _projectileManager,
+                            DropManager = _dropManager,
+                            Config = modDto
+                        };
+                        _boundModules.Add(new BoundModuleInstance(instance, ctx));
+                    }
+                }
+            }
+            else if (SelectedCharacter == CharacterId.DaiDai)
             {
                 Stats.LockStat(StatType.MoveSpeed, 0f);
                 Stats.SetBase(StatType.PickupRange, 999f);
@@ -65,7 +137,7 @@ namespace BizarreBrigade.Gameplay
                 Stats.AddModifier(new StatModifier(StatType.MaxHP, ModifierType.Flat, 15f, this));
                 Stats.AddModifier(new StatModifier(StatType.HPRegen, ModifierType.Flat, 1.5f, this));
             }
-            else if (character == CharacterId.CardKing)
+            else if (SelectedCharacter == CharacterId.CardKing)
             {
                 DisableAutoAttack = true;
                 ShareStatsToCompanions = true;
@@ -76,30 +148,47 @@ namespace BizarreBrigade.Gameplay
 
             CurrentHP = Stats.GetInt(StatType.MaxHP);
             OnHPChanged?.Invoke(CurrentHP, CurrentHP);
-            ApplyCharacterSprite(character);
+            ApplyCharacterSprite(cfg);
         }
 
-        private void ApplyCharacterSprite(CharacterId character)
+        private void ApplyCharacterSprite(CharacterConfigDto cfg)
         {
             if (_sr == null) _sr = GetComponent<SpriteRenderer>();
             if (_sr == null) return;
 
-            PixelSpriteKind kind = character switch
+            PixelSpriteKind kind = PixelSpriteKind.Hero;
+            if (cfg != null && Enum.TryParse<PixelSpriteKind>(cfg.spriteKind, true, out var parsed))
             {
-                CharacterId.DaiDai => PixelSpriteKind.HeroDaiDai,
-                CharacterId.CardKing => PixelSpriteKind.HeroCardKing,
-                _ => PixelSpriteKind.Hero
-            };
+                kind = parsed;
+            }
+            else if (SelectedCharacter == CharacterId.DaiDai) kind = PixelSpriteKind.HeroDaiDai;
+            else if (SelectedCharacter == CharacterId.CardKing) kind = PixelSpriteKind.HeroCardKing;
+
             _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(kind);
-            _sr.color = Color.white;
-            _baseColor = Color.white;
+            _baseColor = (cfg != null && ColorUtility.TryParseHtmlString(cfg.colorHex, out var tint)) ? tint : Color.white;
+            // Keep existing 3 classic sprites full brightness white unless a custom color tint is desired for custom roles
+            if (cfg == null || cfg.id == "AGong" || cfg.id == "DaiDai" || cfg.id == "CardKing") _baseColor = Color.white;
+            _sr.color = _baseColor;
         }
 
-        public void Initialize(EnemyManager enemyManager, ProjectileManager projectileManager)
+        public void Initialize(EnemyManager enemyManager, ProjectileManager projectileManager, DropManager dropManager = null)
         {
             _enemyManager = enemyManager;
             _projectileManager = projectileManager;
-            ApplyCharacterSprite(SelectedCharacter);
+            _dropManager = dropManager;
+            var db = ConfigDatabase.GetOrLoadDefault();
+            foreach (var cs in db.CustomStats)
+            {
+                Stats.RegisterCustomStat(cs.id, cs.baseValue, cs.minValue, cs.maxValue, cs.isPercent);
+            }
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                _boundModules[i].Context.EnemyManager = _enemyManager;
+                _boundModules[i].Context.ProjectileManager = _projectileManager;
+                _boundModules[i].Context.DropManager = _dropManager;
+            }
+
+            ApplyCharacterSprite(CharacterConfig);
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             if (_sr != null && _hitFlashMat == null)
             {
@@ -117,6 +206,33 @@ namespace BizarreBrigade.Gameplay
             OnHPChanged?.Invoke(CurrentHP, Stats.GetInt(StatType.MaxHP));
         }
 
+        private void OnDestroy() => CleanupBoundModules();
+
+        private void CleanupBoundModules()
+        {
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                _boundModules[i].Module.OnCleanup(_boundModules[i].Context);
+            }
+            _boundModules.Clear();
+        }
+
+        public void NotifyEnemyKilled(EnemyAgent killed)
+        {
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                _boundModules[i].Module.OnKillEnemy(_boundModules[i].Context, killed);
+            }
+        }
+
+        public void NotifyWaveEnd(ShopLogic shop)
+        {
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                _boundModules[i].Module.OnWaveEnd(_boundModules[i].Context, shop);
+            }
+        }
+
         public void Tick(float dt)
         {
             if (IsDead) return;
@@ -129,7 +245,27 @@ namespace BizarreBrigade.Gameplay
             UpdateQBounce(dt);
             HandleMovement(dt);
             HandleBumpInput();
+            TickBoundModules(dt);
             HandleAutoAttack(dt);
+        }
+
+        private void TickBoundModules(float dt)
+        {
+            float baseDmg = baseWeaponDamage * (1f + Stats.Get(StatType.DamagePct));
+            float critRate = Stats.Get(StatType.CritRate);
+            float critDmg = Stats.Get(StatType.CritDamage);
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                var ctx = _boundModules[i].Context;
+                ctx.DeltaTime = dt;
+                ctx.BaseDamage = baseDmg;
+                ctx.CritRate = critRate;
+                ctx.CritDamage = critDmg;
+                ctx.EnemyManager = _enemyManager;
+                ctx.ProjectileManager = _projectileManager;
+                ctx.DropManager = _dropManager;
+                _boundModules[i].Module.OnTick(ctx);
+            }
         }
 
         private void UpdateHPRegen(float dt)
@@ -286,10 +422,27 @@ namespace BizarreBrigade.Gameplay
             if (target == null) return;
 
             _attackTimer = DamageCalculator.CalculateCooldown(baseAttackCooldown, Stats.Get(StatType.AttackSpeed));
+            float dmg = baseWeaponDamage * (1f + Stats.Get(StatType.DamagePct));
+            float critRate = Stats.Get(StatType.CritRate);
+            float critDmg = Stats.Get(StatType.CritDamage);
+
+            bool handledByModule = false;
+            for (int i = 0; i < _boundModules.Count; i++)
+            {
+                var ctx = _boundModules[i].Context;
+                ctx.TargetEnemy = target;
+                ctx.BaseDamage = dmg;
+                ctx.CritRate = critRate;
+                ctx.CritDamage = critDmg;
+                if (_boundModules[i].Module.TryExecuteAttack(ctx))
+                {
+                    handledByModule = true;
+                }
+            }
+            if (handledByModule) return;
 
             Vector2 baseDir = ((Vector2)(target.transform.position - transform.position)).normalized;
             int count = Stats.GetInt(StatType.ProjectileCount);
-            float dmg = baseWeaponDamage * (1f + Stats.Get(StatType.DamagePct));
             int pierce = Stats.GetInt(StatType.Pierce);
 
             for (int i = 0; i < count; i++)
@@ -300,8 +453,8 @@ namespace BizarreBrigade.Gameplay
                     transform.position,
                     dir,
                     dmg,
-                    Stats.Get(StatType.CritRate),
-                    Stats.Get(StatType.CritDamage),
+                    critRate,
+                    critDmg,
                     pierce);
             }
         }

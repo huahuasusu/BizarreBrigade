@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BizarreBrigade.Core;
+using BizarreBrigade.Gameplay.Modules;
 using UnityEngine;
 
 namespace BizarreBrigade.Gameplay
@@ -28,8 +29,11 @@ namespace BizarreBrigade.Gameplay
         public PixelSpriteKind SpriteKind { get; }
         public ElementType Element { get; }
         public CurrencyType Currency { get; }
+        public string CurrencyId { get; }
         public bool IsBlackMarket { get; }
         public StatModifier[] ItemModifiers { get; }
+        public ItemModifierDto[] RawModifiers { get; }
+        public IReadOnlyList<AbilityModuleConfigDto> Modules { get; }
 
         public ShopCatalogEntry(
             string id, string displayName, string description, int basePrice,
@@ -40,7 +44,10 @@ namespace BizarreBrigade.Gameplay
             CurrencyType currency = CurrencyType.Gold,
             bool isBlackMarket = false,
             StatModifier[] itemModifiers = null,
-            ElementType element = ElementType.Physical)
+            ElementType element = ElementType.Physical,
+            string currencyId = null,
+            ItemModifierDto[] rawModifiers = null,
+            IReadOnlyList<AbilityModuleConfigDto> modules = null)
         {
             Id = id;
             DisplayName = displayName;
@@ -55,9 +62,12 @@ namespace BizarreBrigade.Gameplay
             LaunchEffect = launchEffect;
             SpriteKind = spriteKind;
             Element = element;
-            Currency = currency;
+            CurrencyId = string.IsNullOrWhiteSpace(currencyId) ? ShopLogic.ToCurrencyId(currency) : currencyId;
+            Currency = ShopLogic.ToCurrencyType(CurrencyId);
             IsBlackMarket = isBlackMarket;
             ItemModifiers = itemModifiers ?? Array.Empty<StatModifier>();
+            RawModifiers = rawModifiers ?? Array.Empty<ItemModifierDto>();
+            Modules = modules ?? Array.Empty<AbilityModuleConfigDto>();
         }
     }
 
@@ -76,6 +86,7 @@ namespace BizarreBrigade.Gameplay
         public float SpecialTimer { get; set; }
         public bool IsReturning { get; set; }
         public readonly HashSet<int> BumpHitEnemies = new HashSet<int>();
+        public readonly List<BoundModuleInstance> BoundModules = new List<BoundModuleInstance>();
 
         public CompanionInstance(ShopCatalogEntry config, GameObject viewObject)
         {
@@ -124,6 +135,11 @@ namespace BizarreBrigade.Gameplay
         private void OnDestroy()
         {
             if (_player != null) _player.OnBumpSwing -= HandlePlayerBumpSwing;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var mods = _companions[i].BoundModules;
+                for (int m = 0; m < mods.Count; m++) mods[m].Module.OnCleanup(mods[m].Context);
+            }
         }
 
         private void BuildCatalog()
@@ -162,7 +178,9 @@ namespace BizarreBrigade.Gameplay
                     spriteKind: ParseEnum(c.spriteKind, PixelSpriteKind.CompJungle),
                     currency: ParseEnum(c.currency, CurrencyType.Gold),
                     isBlackMarket: c.isBlackMarket,
-                    element: ParseEnum(c.element, ElementType.Physical)));
+                    element: ParseEnum(c.element, ElementType.Physical),
+                    currencyId: c.EffectiveCurrencyId,
+                    modules: c.modules));
             }
 
             foreach (var item in db.Items)
@@ -192,7 +210,9 @@ namespace BizarreBrigade.Gameplay
                     spriteKind: ParseEnum(item.spriteKind, PixelSpriteKind.ItemGlove),
                     currency: ParseEnum(item.currency, CurrencyType.Gold),
                     isBlackMarket: item.isBlackMarket,
-                    itemModifiers: mods.ToArray()));
+                    itemModifiers: mods.ToArray(),
+                    currencyId: item.EffectiveCurrencyId,
+                    rawModifiers: item.modifiers));
             }
         }
 
@@ -219,7 +239,7 @@ namespace BizarreBrigade.Gameplay
             var pool = isBlackMarket && _blackMarketList.Count > 0 ? _blackMarketList : _normalShopList;
             if (pool.Count == 0) return null;
             var entry = pool[UnityEngine.Random.Range(0, pool.Count)];
-            return new ShopOffer(entry.Id, entry.DisplayName, entry.BasePrice, entry.IsCompanion, entry.Currency);
+            return new ShopOffer(entry.Id, entry.DisplayName, entry.BasePrice, entry.IsCompanion, entry.CurrencyId);
         }
 
         public void ApplyPurchasedOffer(ShopOffer offer)
@@ -233,9 +253,21 @@ namespace BizarreBrigade.Gameplay
             else if (_player != null)
             {
                 _purchasedItemCounts[entry.Id] = _purchasedItemCounts.TryGetValue(entry.Id, out int c) ? c + 1 : 1;
-                foreach (var mod in entry.ItemModifiers)
+                if (entry.RawModifiers != null && entry.RawModifiers.Length > 0)
                 {
-                    _player.Stats.AddModifier(mod);
+                    for (int i = 0; i < entry.RawModifiers.Length; i++)
+                    {
+                        var rm = entry.RawModifiers[i];
+                        var mt = Enum.TryParse<ModifierType>(rm.type, true, out var parsed) ? parsed : ModifierType.Flat;
+                        _player.Stats.AddStatModifierByKey(rm.stat, mt, rm.value);
+                    }
+                }
+                else
+                {
+                    foreach (var mod in entry.ItemModifiers)
+                    {
+                        _player.Stats.AddModifier(mod);
+                    }
                 }
             }
         }
@@ -262,8 +294,54 @@ namespace BizarreBrigade.Gameplay
             sr.sortingOrder = 4;
             VfxManager.Instance?.AttachGroundShadow(go.transform, 0.72f, -0.32f);
 
-            _companions.Add(new CompanionInstance(entry, go));
+            var comp = new CompanionInstance(entry, go);
+            if (entry.Modules != null)
+            {
+                for (int i = 0; i < entry.Modules.Count; i++)
+                {
+                    var modDto = entry.Modules[i];
+                    var modInst = AbilityModuleRegistry.CreateInstance(modDto.moduleId);
+                    if (modInst == null) continue;
+                    var ctx = new AbilityContext
+                    {
+                        OwnerTransform = go.transform,
+                        Player = _player,
+                        Companion = comp,
+                        EnemyManager = _enemyManager,
+                        ProjectileManager = _projectileManager,
+                        DropManager = _dropManager,
+                        Config = modDto
+                    };
+                    comp.BoundModules.Add(new BoundModuleInstance(modInst, ctx));
+                }
+            }
+
+            _companions.Add(comp);
             RecalculateSynergies();
+        }
+
+        public void NotifyEnemyKilled(EnemyAgent killed)
+        {
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var mods = _companions[i].BoundModules;
+                for (int m = 0; m < mods.Count; m++)
+                {
+                    mods[m].Module.OnKillEnemy(mods[m].Context, killed);
+                }
+            }
+        }
+
+        public void NotifyWaveEnd(ShopLogic shop)
+        {
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var mods = _companions[i].BoundModules;
+                for (int m = 0; m < mods.Count; m++)
+                {
+                    mods[m].Module.OnWaveEnd(mods[m].Context, shop);
+                }
+            }
         }
 
         public int GetEndOfWaveCompanionGold()
@@ -315,6 +393,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _companions.Count; i++)
             {
                 var comp = _companions[i];
+                TickCompanionBoundModules(comp, dt);
 
                 // 1. Movement: launched pinball physics vs independent world-space AI
                 if (comp.BumpActiveTimer > 0f)
@@ -327,6 +406,28 @@ namespace BizarreBrigade.Gameplay
                     // 2. Autonomous attack only when not in launched overdrive
                     TickAutonomousAttack(comp, range, brigadeAspd, dt);
                 }
+            }
+        }
+
+        private void TickCompanionBoundModules(CompanionInstance comp, float dt)
+        {
+            if (comp.BoundModules.Count == 0) return;
+            float dmgBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
+            float baseDmg = (comp.Config.BaseDamage + dmgBonus) * (1f + _player.Stats.Get(StatType.DamagePct));
+            float critRate = _player.Stats.Get(StatType.CritRate);
+            float critDmg = _player.Stats.Get(StatType.CritDamage);
+
+            for (int i = 0; i < comp.BoundModules.Count; i++)
+            {
+                var ctx = comp.BoundModules[i].Context;
+                ctx.DeltaTime = dt;
+                ctx.BaseDamage = baseDmg;
+                ctx.CritRate = critRate;
+                ctx.CritDamage = critDmg;
+                ctx.EnemyManager = _enemyManager;
+                ctx.ProjectileManager = _projectileManager;
+                ctx.DropManager = _dropManager;
+                comp.BoundModules[i].Module.OnTick(ctx);
             }
         }
 
@@ -431,7 +532,26 @@ namespace BizarreBrigade.Gameplay
                 return;
             }
 
-            if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
+            bool launchHandledByModule = false;
+            float launchBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
+            float launchRawDmg = (comp.Config.BaseDamage + launchBonus) * (1f + _player.Stats.Get(StatType.DamagePct));
+            for (int i = 0; i < comp.BoundModules.Count; i++)
+            {
+                var ctx = comp.BoundModules[i].Context;
+                ctx.DeltaTime = dt;
+                ctx.BaseDamage = launchRawDmg;
+                ctx.CritRate = _player.Stats.Get(StatType.CritRate);
+                ctx.CritDamage = _player.Stats.Get(StatType.CritDamage);
+                if (comp.BoundModules[i].Module.TryExecuteLaunchTick(ctx))
+                {
+                    launchHandledByModule = true;
+                }
+            }
+            if (launchHandledByModule)
+            {
+                if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash) return;
+            }
+            else if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
             {
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
@@ -443,8 +563,7 @@ namespace BizarreBrigade.Gameplay
                 }
                 return;
             }
-
-            if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
+            else if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
             {
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
@@ -644,22 +763,35 @@ namespace BizarreBrigade.Gameplay
 
         private void TickAutonomousAttack(CompanionInstance comp, float range, float brigadeAspd, float dt)
         {
-            // Signature trait: Lucky Cat spawns a bonus coin on the floor every 6s
-            if (comp.Config.Id == "comp_cat" && _dropManager != null)
-            {
-                comp.SpecialTimer += dt;
-                if (comp.SpecialTimer >= 6.0f)
-                {
-                    comp.SpecialTimer = 0f;
-                    _dropManager.SpawnCoin(comp.ViewObject.transform.position, 1);
-                    FloatingTextManager.Instance?.SpawnText(comp.ViewObject.transform.position, "+1 招财!", new Color(1f, 0.85f, 0.2f));
-                }
-            }
-
             if (comp.Config.BaseDamage <= 0f || comp.Config.BaseCooldown >= 50f || _enemyManager == null) return;
 
             comp.CooldownTimer -= dt;
             if (comp.CooldownTimer > 0f) return;
+
+            if (comp.BoundModules.Count > 0)
+            {
+                EnemyAgent modTarget = _enemyManager.FindNearestEnemy(comp.ViewObject.transform.position, comp.Config.IsRanged ? range : 1.8f);
+                if (modTarget != null)
+                {
+                    float bonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
+                    float raw = (comp.Config.BaseDamage + bonus) * (1f + _player.Stats.Get(StatType.DamagePct));
+                    bool executedAttack = false;
+                    for (int i = 0; i < comp.BoundModules.Count; i++)
+                    {
+                        var ctx = comp.BoundModules[i].Context;
+                        ctx.TargetEnemy = modTarget;
+                        ctx.BaseDamage = raw;
+                        ctx.CritRate = _player.Stats.Get(StatType.CritRate);
+                        ctx.CritDamage = _player.Stats.Get(StatType.CritDamage);
+                        if (comp.BoundModules[i].Module.TryExecuteAttack(ctx)) executedAttack = true;
+                    }
+                    if (executedAttack)
+                    {
+                        comp.CooldownTimer = DamageCalculator.CalculateCooldown(comp.Config.BaseCooldown, brigadeAspd);
+                        return;
+                    }
+                }
+            }
 
             if (comp.Config.IsRanged)
             {

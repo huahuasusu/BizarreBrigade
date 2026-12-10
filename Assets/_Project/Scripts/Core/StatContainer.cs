@@ -26,8 +26,32 @@ namespace BizarreBrigade.Core
         }
     }
 
+    public readonly struct CustomStatModifier
+    {
+        public string StatId { get; }
+        public ModifierType Type { get; }
+        public float Value { get; }
+        public object Source { get; }
+
+        public CustomStatModifier(string statId, ModifierType type, float value, object source = null)
+        {
+            StatId = statId;
+            Type = type;
+            Value = value;
+            Source = source;
+        }
+    }
+
+    public sealed class CustomStatRule
+    {
+        public float BaseValue;
+        public float MinValue;
+        public float MaxValue;
+        public bool IsPercent;
+    }
+
     /// <summary>
-    /// Pure C# stat container supporting Base + Flat + Percent calculation,
+    /// Pure C# stat container supporting built-in StatType enums, dynamic custom stat IDs,
     /// stat locking, and strict SDET boundary clamping.
     /// </summary>
     public sealed class StatContainer
@@ -36,6 +60,12 @@ namespace BizarreBrigade.Core
         private readonly List<StatModifier> _modifiers = new List<StatModifier>();
         private readonly Dictionary<StatType, float> _lockedStats = new Dictionary<StatType, float>();
         private readonly Dictionary<StatType, float> _cachedValues = new Dictionary<StatType, float>();
+
+        private readonly Dictionary<string, CustomStatRule> _customRules = new Dictionary<string, CustomStatRule>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<CustomStatModifier> _customModifiers = new List<CustomStatModifier>();
+        private readonly Dictionary<string, float> _lockedCustomStats = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, float> _cachedCustomValues = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
         private bool _isDirty = true;
 
         public event Action OnStatsChanged;
@@ -110,10 +140,82 @@ namespace BizarreBrigade.Core
         {
             if (source == null) return;
             int removed = _modifiers.RemoveAll(m => ReferenceEquals(m.Source, source));
-            if (removed > 0)
+            int removedCustom = _customModifiers.RemoveAll(m => ReferenceEquals(m.Source, source));
+            if (removed > 0 || removedCustom > 0)
             {
                 MarkDirty();
             }
+        }
+
+        public void RegisterCustomStat(string statId, float baseValue = 0f, float minValue = -99999f, float maxValue = 99999f, bool isPercent = false)
+        {
+            if (string.IsNullOrWhiteSpace(statId)) return;
+            _customRules[statId] = new CustomStatRule
+            {
+                BaseValue = baseValue,
+                MinValue = minValue,
+                MaxValue = maxValue,
+                IsPercent = isPercent
+            };
+            MarkDirty();
+        }
+
+        public void SetStatByKey(string statId, float value)
+        {
+            if (Enum.TryParse<StatType>(statId, true, out var builtIn))
+            {
+                SetBase(builtIn, value);
+                return;
+            }
+            if (!_customRules.TryGetValue(statId, out var rule))
+            {
+                rule = new CustomStatRule { MinValue = -99999f, MaxValue = 99999f };
+                _customRules[statId] = rule;
+            }
+            rule.BaseValue = value;
+            MarkDirty();
+        }
+
+        public void LockStatByKey(string statId, float lockedValue)
+        {
+            if (Enum.TryParse<StatType>(statId, true, out var builtIn))
+            {
+                LockStat(builtIn, lockedValue);
+                return;
+            }
+            _lockedCustomStats[statId] = lockedValue;
+            MarkDirty();
+        }
+
+        public void AddStatModifierByKey(string statId, ModifierType type, float value, object source = null)
+        {
+            if (Enum.TryParse<StatType>(statId, true, out var builtIn))
+            {
+                AddModifier(new StatModifier(builtIn, type, value, source));
+                return;
+            }
+            if (!_customRules.ContainsKey(statId))
+            {
+                _customRules[statId] = new CustomStatRule { MinValue = -99999f, MaxValue = 99999f };
+            }
+            _customModifiers.Add(new CustomStatModifier(statId, type, value, source));
+            MarkDirty();
+        }
+
+        public float GetByKey(string statId)
+        {
+            if (Enum.TryParse<StatType>(statId, true, out var builtIn))
+            {
+                return Get(builtIn);
+            }
+            if (_isDirty) RecalculateAll();
+            return _cachedCustomValues.TryGetValue(statId, out float val) ? val : 0f;
+        }
+
+        public IReadOnlyDictionary<string, float> GetAllCustomValues()
+        {
+            if (_isDirty) RecalculateAll();
+            return _cachedCustomValues;
         }
 
         public float Get(StatType stat)
@@ -160,6 +262,34 @@ namespace BizarreBrigade.Core
 
                 _cachedValues[stat] = ClampStat(stat, raw);
             }
+
+            _cachedCustomValues.Clear();
+            foreach (var kvp in _customRules)
+            {
+                string key = kvp.Key;
+                CustomStatRule rule = kvp.Value;
+                if (_lockedCustomStats.TryGetValue(key, out float locked))
+                {
+                    _cachedCustomValues[key] = Mathf.Clamp(locked, rule.MinValue, rule.MaxValue);
+                    continue;
+                }
+
+                float flatSum = 0f;
+                float pctSum = 0f;
+                for (int i = 0; i < _customModifiers.Count; i++)
+                {
+                    var m = _customModifiers[i];
+                    if (!string.Equals(m.StatId, key, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (m.Type == ModifierType.Flat) flatSum += m.Value;
+                    else pctSum += m.Value;
+                }
+
+                float raw = rule.IsPercent
+                    ? rule.BaseValue + flatSum + pctSum
+                    : (rule.BaseValue + flatSum) * Mathf.Max(0f, 1f + pctSum);
+                _cachedCustomValues[key] = Mathf.Clamp(raw, rule.MinValue, rule.MaxValue);
+            }
+
             _isDirty = false;
         }
 

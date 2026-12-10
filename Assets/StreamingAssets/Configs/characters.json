@@ -1,0 +1,99 @@
+{
+  "characters": [
+    {
+      "id": "AGong",
+      "displayName": "阿工 (均衡型)",
+      "subtitle": "自带 1 名眯眼狐 · 自由构筑基准",
+      "spriteKind": "Hero",
+      "colorHex": "#52D1FF",
+      "disableAutoAttack": false,
+      "shareStatsToCompanions": false,
+      "shareRatio": 0.0,
+      "starterCompanionId": "comp_fox",
+      "lockedStats": [],
+      "modifiers": [],
+      "modules": []
+    },
+    {
+      "id": "DaiDai",
+      "displayName": "袋袋 (挂机吸金流)",
+      "subtitle": "战斗不可移动 · 999全图吸金 · 高护甲回血",
+      "spriteKind": "HeroDaiDai",
+      "colorHex": "#FFE066",
+      "disableAutoAttack": false,
+      "shareStatsToCompanions": false,
+      "shareRatio": 0.0,
+      "starterCompanionId": "",
+      "lockedStats": [
+        { "stat": "MoveSpeed", "type": "Flat", "value": 0.0 }
+      ],
+      "modifiers": [
+        { "stat": "PickupRange", "type": "Flat", "value": 996.5 },
+        { "stat": "Armor", "type": "Flat", "value": 15.0 },
+        { "stat": "MaxHP", "type": "Flat", "value": 15.0 },
+        { "stat": "HPRegen", "type": "Flat", "value": 1.5 }
+      ],
+      "modules": []
+    },
+    {
+      "id": "CardKing",
+      "displayName": "卡牌国王 (共享流)",
+      "subtitle": "自身不攻击 · 旅伴上限+2 · 50%战力共享",
+      "spriteKind": "HeroCardKing",
+      "colorHex": "#FF8C42",
+      "disableAutoAttack": true,
+      "shareStatsToCompanions": true,
+      "shareRatio": 0.5,
+      "starterCompanionId": "comp_primitive",
+      "lockedStats": [],
+      "modifiers": [
+        { "stat": "MaxCompanions", "type": "Flat", "value": 2.0 },
+        { "stat": "DamagePct", "type": "Percent", "value": 0.25 },
+        { "stat": "CritRate", "type": "Percent", "value": 0.15 }
+      ],
+      "modules": []
+    },
+    {
+      "id": "ThunderRanger",
+      "displayName": "雷电行者 (模块示范)",
+      "subtitle": "积木示范角色：自带连锁闪电 + 击杀叠伤 + 产晶核",
+      "spriteKind": "Hero",
+      "colorHex": "#C86BFF",
+      "disableAutoAttack": false,
+      "shareStatsToCompanions": false,
+      "shareRatio": 0.0,
+      "starterCompanionId": "",
+      "lockedStats": [],
+      "modifiers": [
+        { "stat": "MoveSpeed", "type": "Percent", "value": 0.12 },
+        { "stat": "anomaly_mastery", "type": "Percent", "value": 0.20 }
+      ],
+      "modules": [
+        {
+          "moduleId": "chain_lightning",
+          "parameters": [
+            { "key": "bounces", "value": 3.0, "textValue": "" },
+            { "key": "range", "value": 4.2, "textValue": "" },
+            { "key": "decay", "value": 0.8, "textValue": "" }
+          ]
+        },
+        {
+          "moduleId": "on_kill_stack",
+          "parameters": [
+            { "key": "killsPerStack", "value": 8.0, "textValue": "" },
+            { "key": "bonusPerStack", "value": 0.02, "textValue": "" },
+            { "key": "statId", "value": 0.0, "textValue": "DamagePct" }
+          ]
+        },
+        {
+          "moduleId": "periodic_drop_currency",
+          "parameters": [
+            { "key": "interval", "value": 12.0, "textValue": "" },
+            { "key": "amount", "value": 1.0, "textValue": "" },
+            { "key": "currencyId", "value": 0.0, "textValue": "void_token" }
+          ]
+        }
+      ]
+    }
+  ]
+}

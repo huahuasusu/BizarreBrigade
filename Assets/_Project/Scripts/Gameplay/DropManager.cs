@@ -94,18 +94,38 @@ namespace BizarreBrigade.Gameplay
             SpawnDrop(pos, DropKind.Diamond, count, PixelSpriteKind.Diamond, Vector3.one * 1.15f);
         }
 
+        public void SpawnCurrency(string currencyId, Vector3 pos, int amount = 1)
+        {
+            if (string.IsNullOrWhiteSpace(currencyId) || string.Equals(currencyId, "gold", System.StringComparison.OrdinalIgnoreCase))
+            {
+                SpawnCoin(pos, amount);
+                return;
+            }
+            if (string.Equals(currencyId, "diamond", System.StringComparison.OrdinalIgnoreCase))
+            {
+                SpawnDiamond(pos, amount);
+                return;
+            }
+
+            var currCfg = ConfigDatabase.GetOrLoadDefault().GetCurrency(currencyId);
+            Color tint = Color.magenta;
+            if (currCfg != null && ColorUtility.TryParseHtmlString(currCfg.colorHex, out var parsed)) tint = parsed;
+            SpawnDrop(pos, DropKind.CustomCurrency, amount, PixelSpriteKind.Diamond, Vector3.one * 1.1f, currencyId, tint);
+        }
+
         public void SpawnChest(Vector3 pos)
         {
             SpawnDrop(pos, DropKind.Chest, 1, PixelSpriteKind.Chest, Vector3.one * 1.25f);
         }
 
-        private void SpawnDrop(Vector3 pos, DropKind kind, int value, PixelSpriteKind spriteKind, Vector3 scale)
+        private void SpawnDrop(Vector3 pos, DropKind kind, int value, PixelSpriteKind spriteKind, Vector3 scale, string currencyId = "gold", Color? tint = null)
         {
             if (coinPrefab == null || _pool == null) return;
             DropItem item = _pool.Get();
             item.transform.position = pos;
             item.transform.localScale = scale;
             item.Kind = kind;
+            item.CurrencyId = currencyId;
             item.Value = value;
             item.IsMagnetized = false;
 
@@ -113,7 +133,7 @@ namespace BizarreBrigade.Gameplay
             if (sr != null)
             {
                 sr.sprite = RuntimeSpriteFactory.GetPixelSprite(spriteKind);
-                sr.color = Color.white;
+                sr.color = tint ?? Color.white;
                 sr.sortingOrder = kind == DropKind.Chest ? 3 : 2;
             }
             _activeDrops.Add(item);
@@ -190,6 +210,15 @@ namespace BizarreBrigade.Gameplay
                     AudioManager.Instance?.Play(SfxKind.Diamond, 0.45f);
                     FloatingTextManager.Instance?.SpawnText(_player.transform.position, $"+{item.Value} 钻石", new Color(0.25f, 0.9f, 1f), isBig: true);
                     break;
+                case DropKind.CustomCurrency:
+                    _shop?.AddCurrency(item.CurrencyId, item.Value);
+                    var currCfg = ConfigDatabase.GetOrLoadDefault().GetCurrency(item.CurrencyId);
+                    string currName = currCfg != null ? currCfg.displayName : item.CurrencyId;
+                    Color textCol = Color.magenta;
+                    if (currCfg != null && ColorUtility.TryParseHtmlString(currCfg.colorHex, out var c)) textCol = c;
+                    AudioManager.Instance?.Play(SfxKind.Diamond, 0.42f);
+                    FloatingTextManager.Instance?.SpawnText(_player.transform.position, $"+{item.Value} {currName}", textCol, isBig: true);
+                    break;
                 case DropKind.Heart:
                     float healMult = 1f + (_player != null ? _player.Stats.Get(StatType.ConsumableHealPct) : 0f);
                     int heal = Mathf.Max(1, Mathf.RoundToInt(item.Value * healMult));
@@ -207,6 +236,7 @@ namespace BizarreBrigade.Gameplay
                 var item = _activeDrops[i];
                 if (item.Kind == DropKind.Coin) _shop?.AddGold(item.Value);
                 else if (item.Kind == DropKind.Diamond) _shop?.AddDiamonds(item.Value);
+                else if (item.Kind == DropKind.CustomCurrency) _shop?.AddCurrency(item.CurrencyId, item.Value);
                 _pool.Release(item);
             }
             _activeDrops.Clear();
