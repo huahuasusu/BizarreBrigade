@@ -165,9 +165,6 @@ namespace BizarreBrigade.Gameplay
 
         private void ApplyCharacterSprite(CharacterConfigDto cfg)
         {
-            if (_sr == null) _sr = GetComponent<SpriteRenderer>();
-            if (_sr == null) return;
-
             PixelSpriteKind kind = PixelSpriteKind.Hero;
             if (cfg != null && Enum.TryParse<PixelSpriteKind>(cfg.spriteKind, true, out var parsed))
             {
@@ -176,17 +173,19 @@ namespace BizarreBrigade.Gameplay
             else if (SelectedCharacter == CharacterId.DaiDai) kind = PixelSpriteKind.HeroDaiDai;
             else if (SelectedCharacter == CharacterId.CardKing) kind = PixelSpriteKind.HeroCardKing;
 
-            _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(kind);
             _spriteFacesLeft = RuntimeSpriteFactory.DoesHeroSpriteFaceLeft(kind);
+            _facingRight = true;
+            _facingDir = Vector2.right;
+            _moveVelocity = Vector2.zero;
+
+            if (_sr == null) _sr = GetComponent<SpriteRenderer>();
+            if (_sr == null) return;
+
+            _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(kind);
             _baseColor = (cfg != null && ColorUtility.TryParseHtmlString(cfg.colorHex, out var tint)) ? tint : Color.white;
             // Keep dedicated pixel-art sprites at full palette fidelity unless tinting a generic fallback Hero sprite
             if (cfg == null || kind != PixelSpriteKind.Hero || cfg.id == "AGong") _baseColor = Color.white;
             _sr.color = _baseColor;
-
-            // Default initial facing matches Vector2.right cleanly
-            _facingRight = true;
-            _facingDir = Vector2.right;
-            _moveVelocity = Vector2.zero;
             _sr.flipX = _spriteFacesLeft;
         }
 

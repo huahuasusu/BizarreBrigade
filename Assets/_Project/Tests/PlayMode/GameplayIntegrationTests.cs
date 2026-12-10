@@ -471,6 +471,7 @@ namespace BizarreBrigade.Tests.PlayMode
         public IEnumerator PlayerMovement_FacesCorrectDirection_AndAnimatesSmoothly()
         {
             var root = new GameObject("TestPlayerLocomotionRoot");
+            root.AddComponent<SpriteRenderer>();
             root.AddComponent<VfxManager>();
             var player = root.AddComponent<PlayerController>();
             var dropMgr = root.AddComponent<DropManager>();
