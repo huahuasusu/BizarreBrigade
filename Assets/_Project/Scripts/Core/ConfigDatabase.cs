@@ -262,6 +262,7 @@ namespace BizarreBrigade.Core
         private readonly Dictionary<string, CurrencyConfigDto> _currenciesById = new Dictionary<string, CurrencyConfigDto>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, StatConfigDto> _customStatsById = new Dictionary<string, StatConfigDto>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CharacterConfigDto> _charactersById = new Dictionary<string, CharacterConfigDto>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CompanionConfigDto> _companionsById = new Dictionary<string, CompanionConfigDto>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, EnemyConfigDto> _enemiesById = new Dictionary<string, EnemyConfigDto>();
         private readonly Dictionary<int, WaveConfigDto> _wavesByNumber = new Dictionary<int, WaveConfigDto>();
 
@@ -314,6 +315,9 @@ namespace BizarreBrigade.Core
 
         public CharacterConfigDto GetCharacter(string id) =>
             id != null && _charactersById.TryGetValue(id, out var dto) ? dto : null;
+
+        public CompanionConfigDto GetCompanion(string id) =>
+            id != null && _companionsById.TryGetValue(id, out var dto) ? dto : null;
 
         public bool IsValidStatKey(string statId)
         {
@@ -539,6 +543,7 @@ namespace BizarreBrigade.Core
                 var c = list[i];
                 if (!ValidateCommonEntry("companions.json", c.id, c.displayName, c.basePrice, c.colorHex, c.EffectiveCurrencyId, c.isBlackMarket, db, seenIds, errors))
                     continue;
+                db._companionsById[c.id] = c;
                 if (c.baseCooldown < 0.05f) errors.Add($"[companions.json] {c.id} 冷却过低 ({c.baseCooldown}s < 0.05s)");
                 if (c.tags == null || c.tags.Length == 0) errors.Add($"[companions.json] {c.id} 缺少羁绊标签 tags");
                 else
