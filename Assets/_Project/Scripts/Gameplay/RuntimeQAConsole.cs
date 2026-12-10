@@ -40,7 +40,7 @@ namespace BizarreBrigade.Gameplay
                 _isOpen = !_isOpen;
             }
 
-            if (gameManager != null && gameManager.StateMachine.CurrentPhase == GamePhase.Shop && Input.GetKeyDown(KeyCode.Space))
+            if (gameManager != null && gameManager.StateMachine != null && gameManager.StateMachine.CurrentPhase == GamePhase.Shop && Input.GetKeyDown(KeyCode.Space))
             {
                 gameManager.ContinueToNextWave();
             }
@@ -167,16 +167,16 @@ namespace BizarreBrigade.Gameplay
             float totalMb = Profiler.GetTotalAllocatedMemoryLong() / (1024f * 1024f);
             if (gameManager != null)
             {
-                GUILayout.Label($"金币: {gameManager.Shop.Gold} | 敌人: {enemyManager?.ActiveCount ?? 0} | 掉落: {dropManager?.ActiveCoinCount ?? 0} | 异常: {ErrorLogger.SessionErrorCount}", _labelStyle);
+                GUILayout.Label($"金币: {gameManager.Shop?.Gold ?? 0} | 敌人: {enemyManager?.ActiveCount ?? 0} | 掉落: {dropManager?.ActiveCoinCount ?? 0} | 异常: {ErrorLogger.SessionErrorCount}", _labelStyle);
             }
             GUILayout.Label($"FPS: {_fpsSmooth:F0} | Mono: {monoMb:F1}MB | Total: {totalMb:F1}MB", _labelStyle);
 
             GUILayout.Space(6);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("+1000 金币", _buttonStyle, GUILayout.Height(30)))
-                gameManager?.Shop.AddGold(1000);
+                gameManager?.Shop?.AddGold(1000);
             if (GUILayout.Button("+5 钻石", _buttonStyle, GUILayout.Height(30)))
-                gameManager?.Shop.AddDiamonds(5);
+                gameManager?.Shop?.AddDiamonds(5);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();

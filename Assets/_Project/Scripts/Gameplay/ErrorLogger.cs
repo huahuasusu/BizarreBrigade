@@ -43,7 +43,7 @@ namespace BizarreBrigade.Gameplay
             SessionErrorCount++;
 
             string context = gameManager != null
-                ? $"[Wave={gameManager.StateMachine.CurrentWave}, Phase={gameManager.StateMachine.CurrentPhase}, Gold={gameManager.Shop.Gold}]"
+                ? $"[Wave={gameManager.StateMachine?.CurrentWave ?? 0}, Phase={gameManager.StateMachine?.CurrentPhase.ToString() ?? "Unknown"}, Gold={gameManager.Shop?.Gold ?? 0}]"
                 : "[NoGameManager]";
 
             string entry = $"{DateTime.Now:HH:mm:ss.fff} [{type}] {context} {logString}\n{stackTrace}\n---\n";

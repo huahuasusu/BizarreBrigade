@@ -169,7 +169,9 @@ namespace BizarreBrigade.Gameplay
 
         private void DrawTopHud(ProceduralUITheme t, float vw, float vh)
         {
+            if (_gm == null || _gm.StateMachine == null || t == null) return;
             var sm = _gm.StateMachine;
+            var shop = _gm.Shop;
 
             // --- Top-Left: Circular Avatar + Attached Capsule HP Bar + Floating Currencies (Bizarre Brigade official HUD) ---
             int hp = _player != null ? _player.CurrentHP : 0;
@@ -204,7 +206,7 @@ namespace BizarreBrigade.Gameplay
                         GUI.DrawTexture(new Rect(24, cy + 2, 22, 22), icon, ScaleMode.ScaleToFit, true);
                     }
 
-                    string valStr = _gm.Shop.GetCurrency(cur.id).ToString();
+                    string valStr = (shop != null ? shop.GetCurrency(cur.id) : 0).ToString();
                     ProceduralUITheme.DrawOutlinedText(
                         new Rect(52, cy, 84, 26),
                         valStr,
@@ -233,9 +235,9 @@ namespace BizarreBrigade.Gameplay
             {
                 int compCnt = _companions?.Companions.Count ?? 0;
                 int compMax = _player?.Stats.GetInt(StatType.MaxCompanions) ?? 6;
-                ProceduralUITheme.DrawOutlinedText(new Rect(24, cy, 100, 24), $"金币 {_gm.Shop.Gold}", t.LabelStyle, Color.white, Color.black, 1.5f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(24, cy, 100, 24), $"金币 {(shop != null ? shop.Gold : 0)}", t.LabelStyle, Color.white, Color.black, 1.5f);
                 ProceduralUITheme.DrawShadowText(new Rect(128, cy + 2, 92, 22), $"旅伴 {compCnt}/{compMax}", t.BadgeTextStyle, Color.white, Color.black);
-                ProceduralUITheme.DrawOutlinedText(new Rect(24, cy + 28, 100, 24), $"钻石 {_gm.Shop.Diamonds}", t.LabelStyle, ProceduralUITheme.CyanText, Color.black, 1.5f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(24, cy + 28, 100, 24), $"钻石 {(shop != null ? shop.Diamonds : 0)}", t.LabelStyle, ProceduralUITheme.CyanText, Color.black, 1.5f);
             }
 
             // --- Top-Center: Clean Floating Wave & Countdown ---
@@ -250,8 +252,9 @@ namespace BizarreBrigade.Gameplay
 
             if (sm.CurrentPhase == GamePhase.Shop)
             {
-                string sub = _gm.Shop.IsBlackMarket ? "蚀梦黑市" : "商店整备";
-                Color subCol = _gm.Shop.IsBlackMarket ? new Color(0.88f, 0.58f, 1f) : ProceduralUITheme.GreenText;
+                bool isBm = shop != null && shop.IsBlackMarket;
+                string sub = isBm ? "蚀梦黑市" : "商店整备";
+                Color subCol = isBm ? new Color(0.88f, 0.58f, 1f) : ProceduralUITheme.GreenText;
                 ProceduralUITheme.DrawOutlinedText(new Rect(cx - 100, 40, 200, 34), sub, t.TitleStyle, subCol, Color.black, 1.8f);
             }
             else if (_gm.IsTrainingMode)

@@ -229,6 +229,8 @@ namespace BizarreBrigade.Gameplay
         public void StartTrainingRun(string characterId)
         {
             if (IsRunStarted) return;
+            StateMachine ??= new WaveStateMachine(maxWaves, waveDuration);
+            Shop ??= new ShopLogic(initialGold: 20);
             IsRunStarted = true;
             IsTrainingMode = true;
             _runRecorded = false;
@@ -305,6 +307,8 @@ namespace BizarreBrigade.Gameplay
         public void StartRun(string characterId)
         {
             if (IsRunStarted) return;
+            StateMachine ??= new WaveStateMachine(maxWaves, waveDuration);
+            Shop ??= new ShopLogic(initialGold: 20);
             IsRunStarted = true;
             IsTrainingMode = false;
             _runRecorded = false;
