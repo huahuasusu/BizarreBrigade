@@ -679,7 +679,7 @@ namespace BizarreBrigade.Gameplay
         private bool TryConsumeActiveParryWindow()
         {
             if (_enemyManager == null || _parrySeqStage != ParrySeqStage.None) return false;
-            EnemyAgent parried = _enemyManager.FindNearestYellowParryTarget(transform.position, 3.8f);
+            EnemyAgent parried = _enemyManager.FindNearestYellowParryTarget(transform.position, 6.5f);
             if (parried == null) return false;
 
             float dazeAmount = (parried.IsBoss ? 48f : 65f) * (1f + Stats.GetByKey("daze_efficiency"));

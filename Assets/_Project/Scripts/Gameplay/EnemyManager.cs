@@ -947,7 +947,7 @@ namespace BizarreBrigade.Gameplay
             return stunnedNow;
         }
 
-        public EnemyAgent FindNearestYellowParryTarget(Vector3 origin, float maxRange = 3.8f)
+        public EnemyAgent FindNearestYellowParryTarget(Vector3 origin, float maxRange = 6.5f)
         {
             float bestDistSq = float.MaxValue;
             EnemyAgent best = null;
