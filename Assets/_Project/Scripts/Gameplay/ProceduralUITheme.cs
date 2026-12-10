@@ -1,0 +1,554 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BizarreBrigade.Gameplay
+{
+    /// <summary>
+    /// Procedural 9-slice UI skin, crisp dynamic OS typography, outlined text rendering,
+    /// and pixel-sprite badge helpers so runtime IMGUI looks like polished arcade UI
+    /// instead of raw flat rectangles.
+    /// </summary>
+    public sealed class ProceduralUITheme
+    {
+        private static ProceduralUITheme _instance;
+        public static ProceduralUITheme Instance
+        {
+            get
+            {
+                if (_instance == null) _instance = new ProceduralUITheme();
+                _instance.EnsureInitialized();
+                return _instance;
+            }
+        }
+
+        public Font UIFont { get; private set; }
+
+        public GUIStyle PanelStyle { get; private set; }
+        public GUIStyle ModalStyle { get; private set; }
+        public GUIStyle BlackMarketStyle { get; private set; }
+        public GUIStyle SubCardStyle { get; private set; }
+        public GUIStyle SelectedCardStyle { get; private set; }
+
+        public GUIStyle PillDarkStyle { get; private set; }
+        public GUIStyle PillActiveStyle { get; private set; }
+        public GUIStyle PillGoldStyle { get; private set; }
+        public GUIStyle PillPurpleStyle { get; private set; }
+
+        public GUIStyle ButtonStyle { get; private set; }
+        public GUIStyle PrimaryButtonStyle { get; private set; }
+        public GUIStyle AccentButtonStyle { get; private set; }
+        public GUIStyle TabNormalStyle { get; private set; }
+        public GUIStyle TabActiveStyle { get; private set; }
+
+        public GUIStyle TitleStyle { get; private set; }
+        public GUIStyle SubTitleStyle { get; private set; }
+        public GUIStyle WaveTimerStyle { get; private set; }
+        public GUIStyle NumericLargeStyle { get; private set; }
+        public GUIStyle NumericRightStyle { get; private set; }
+        public GUIStyle NumericCenterStyle { get; private set; }
+        public GUIStyle LabelStyle { get; private set; }
+        public GUIStyle SmallStyle { get; private set; }
+        public GUIStyle MutedSmallStyle { get; private set; }
+        public GUIStyle CenterStyle { get; private set; }
+        public GUIStyle BadgeTextStyle { get; private set; }
+
+        private Texture2D _whiteTex;
+        private Texture2D _voidCrystalTex;
+        private Texture2D _barTrackTex;
+        private Texture2D _barFillTex;
+        private readonly Dictionary<Color32, GUIStyle> _roundedBadgeStyleCache = new Dictionary<Color32, GUIStyle>();
+        private readonly List<Texture2D> _ownedTextures = new List<Texture2D>();
+        private bool _initialized;
+
+        private void EnsureInitialized()
+        {
+            if (_initialized && _whiteTex != null && PanelStyle != null) return;
+            _initialized = true;
+
+            _whiteTex = Texture2D.whiteTexture;
+            LoadDynamicFont();
+            BuildStyles();
+            BuildCustomIcons();
+        }
+
+        private void LoadDynamicFont()
+        {
+            try
+            {
+                string[] preferred =
+                {
+                    "Microsoft YaHei UI",
+                    "Microsoft YaHei",
+                    "PingFang SC",
+                    "Noto Sans CJK SC",
+                    "SimHei",
+                    "Segoe UI"
+                };
+                UIFont = Font.CreateDynamicFontFromOSFont(preferred, 18);
+            }
+            catch
+            {
+                UIFont = null;
+            }
+        }
+
+        private void BuildStyles()
+        {
+            const int rPanel = 12;
+            const int rCard = 9;
+            const int rPill = 10;
+
+            Texture2D panelTex = MakeRounded9Slice(36, 36, rPanel, 2f,
+                new Color(0.11f, 0.14f, 0.21f, 0.94f),
+                new Color(0.06f, 0.08f, 0.13f, 0.96f),
+                new Color(0.28f, 0.42f, 0.62f, 0.95f),
+                new Color(0.55f, 0.78f, 1.00f, 0.22f));
+
+            Texture2D modalTex = MakeRounded9Slice(40, 40, 14, 2f,
+                new Color(0.12f, 0.16f, 0.24f, 0.98f),
+                new Color(0.07f, 0.09f, 0.15f, 0.99f),
+                new Color(0.36f, 0.70f, 0.96f, 0.95f),
+                new Color(0.65f, 0.90f, 1.00f, 0.28f));
+
+            Texture2D blackMarketTex = MakeRounded9Slice(40, 40, 14, 2f,
+                new Color(0.20f, 0.10f, 0.28f, 0.98f),
+                new Color(0.10f, 0.05f, 0.16f, 0.99f),
+                new Color(0.78f, 0.38f, 1.00f, 0.98f),
+                new Color(0.95f, 0.65f, 1.00f, 0.26f));
+
+            Texture2D subCardTex = MakeRounded9Slice(32, 32, rCard, 1.5f,
+                new Color(0.08f, 0.11f, 0.17f, 0.95f),
+                new Color(0.05f, 0.07f, 0.12f, 0.97f),
+                new Color(0.20f, 0.29f, 0.43f, 0.90f),
+                new Color(1f, 1f, 1f, 0.07f));
+
+            Texture2D selectedCardTex = MakeRounded9Slice(32, 32, rCard, 2f,
+                new Color(0.14f, 0.24f, 0.38f, 0.98f),
+                new Color(0.09f, 0.15f, 0.25f, 0.99f),
+                new Color(0.32f, 0.88f, 1.00f, 1.00f),
+                new Color(0.60f, 0.95f, 1.00f, 0.25f));
+
+            Texture2D pillDarkTex = MakeRounded9Slice(28, 24, rPill, 1.5f,
+                new Color(0.13f, 0.17f, 0.25f, 0.95f),
+                new Color(0.09f, 0.12f, 0.18f, 0.95f),
+                new Color(0.26f, 0.34f, 0.48f, 0.90f),
+                new Color(1f, 1f, 1f, 0.08f));
+
+            Texture2D pillActiveTex = MakeRounded9Slice(28, 24, rPill, 1.5f,
+                new Color(0.14f, 0.44f, 0.30f, 0.96f),
+                new Color(0.09f, 0.30f, 0.20f, 0.98f),
+                new Color(0.36f, 0.94f, 0.60f, 0.98f),
+                new Color(0.65f, 1.00f, 0.80f, 0.24f));
+
+            Texture2D pillGoldTex = MakeRounded9Slice(28, 24, rPill, 1.5f,
+                new Color(0.42f, 0.30f, 0.08f, 0.96f),
+                new Color(0.26f, 0.18f, 0.05f, 0.98f),
+                new Color(0.98f, 0.78f, 0.24f, 0.98f),
+                new Color(1.00f, 0.95f, 0.60f, 0.25f));
+
+            Texture2D pillPurpleTex = MakeRounded9Slice(28, 24, rPill, 1.5f,
+                new Color(0.26f, 0.18f, 0.48f, 0.96f),
+                new Color(0.16f, 0.11f, 0.32f, 0.98f),
+                new Color(0.58f, 0.48f, 0.98f, 0.96f),
+                new Color(0.80f, 0.75f, 1.00f, 0.22f));
+
+            _barTrackTex = MakeRounded9Slice(28, 24, 8, 1.5f,
+                new Color(0.06f, 0.07f, 0.11f, 0.98f),
+                new Color(0.10f, 0.11f, 0.16f, 0.98f),
+                new Color(0.24f, 0.30f, 0.42f, 0.90f),
+                Color.clear);
+
+            _barFillTex = MakeGlossyBarTexture(24, 24, 6);
+
+            PanelStyle = MakeBoxStyle(panelTex, new RectOffset(rPanel, rPanel, rPanel, rPanel));
+            ModalStyle = MakeBoxStyle(modalTex, new RectOffset(14, 14, 14, 14));
+            BlackMarketStyle = MakeBoxStyle(blackMarketTex, new RectOffset(14, 14, 14, 14));
+            SubCardStyle = MakeBoxStyle(subCardTex, new RectOffset(rCard, rCard, rCard, rCard));
+            SelectedCardStyle = MakeBoxStyle(selectedCardTex, new RectOffset(rCard, rCard, rCard, rCard));
+
+            PillDarkStyle = MakeBoxStyle(pillDarkTex, new RectOffset(rPill, rPill, rPill, rPill));
+            PillActiveStyle = MakeBoxStyle(pillActiveTex, new RectOffset(rPill, rPill, rPill, rPill));
+            PillGoldStyle = MakeBoxStyle(pillGoldTex, new RectOffset(rPill, rPill, rPill, rPill));
+            PillPurpleStyle = MakeBoxStyle(pillPurpleTex, new RectOffset(rPill, rPill, rPill, rPill));
+
+            ButtonStyle = MakeButtonStyle(
+                new Color(0.16f, 0.22f, 0.33f, 0.98f), new Color(0.10f, 0.14f, 0.22f, 0.98f), new Color(0.35f, 0.56f, 0.80f, 0.95f),
+                new Color(0.22f, 0.34f, 0.52f, 1.00f), new Color(0.14f, 0.22f, 0.36f, 1.00f), new Color(0.45f, 0.88f, 1.00f, 1.00f),
+                new Color(0.10f, 0.15f, 0.24f, 1.00f), new Color(0.08f, 0.12f, 0.19f, 1.00f), new Color(0.35f, 0.78f, 0.95f, 1.00f),
+                14);
+
+            PrimaryButtonStyle = MakeButtonStyle(
+                new Color(0.14f, 0.62f, 0.84f, 0.98f), new Color(0.09f, 0.42f, 0.64f, 0.98f), new Color(0.55f, 0.95f, 1.00f, 1.00f),
+                new Color(0.22f, 0.76f, 0.96f, 1.00f), new Color(0.14f, 0.54f, 0.78f, 1.00f), new Color(0.80f, 1.00f, 1.00f, 1.00f),
+                new Color(0.08f, 0.36f, 0.56f, 1.00f), new Color(0.06f, 0.28f, 0.44f, 1.00f), new Color(0.45f, 0.86f, 0.96f, 1.00f),
+                16, FontStyle.Bold);
+
+            AccentButtonStyle = MakeButtonStyle(
+                new Color(0.86f, 0.56f, 0.14f, 0.98f), new Color(0.66f, 0.36f, 0.08f, 0.98f), new Color(1.00f, 0.88f, 0.45f, 1.00f),
+                new Color(0.96f, 0.68f, 0.22f, 1.00f), new Color(0.76f, 0.46f, 0.12f, 1.00f), new Color(1.00f, 0.96f, 0.70f, 1.00f),
+                new Color(0.58f, 0.32f, 0.06f, 1.00f), new Color(0.48f, 0.26f, 0.05f, 1.00f), new Color(0.96f, 0.78f, 0.32f, 1.00f),
+                15, FontStyle.Bold);
+
+            TabNormalStyle = MakeButtonStyle(
+                new Color(0.12f, 0.16f, 0.24f, 0.96f), new Color(0.08f, 0.11f, 0.18f, 0.96f), new Color(0.24f, 0.33f, 0.48f, 0.90f),
+                new Color(0.18f, 0.25f, 0.38f, 0.98f), new Color(0.12f, 0.17f, 0.26f, 0.98f), new Color(0.42f, 0.76f, 0.96f, 0.98f),
+                new Color(0.10f, 0.14f, 0.20f, 1.00f), new Color(0.07f, 0.10f, 0.15f, 1.00f), new Color(0.35f, 0.70f, 0.90f, 1.00f),
+                15, FontStyle.Bold);
+
+            TabActiveStyle = MakeButtonStyle(
+                new Color(0.18f, 0.36f, 0.56f, 1.00f), new Color(0.11f, 0.23f, 0.38f, 1.00f), new Color(0.44f, 0.88f, 1.00f, 1.00f),
+                new Color(0.22f, 0.42f, 0.64f, 1.00f), new Color(0.14f, 0.28f, 0.45f, 1.00f), new Color(0.65f, 0.95f, 1.00f, 1.00f),
+                new Color(0.14f, 0.28f, 0.45f, 1.00f), new Color(0.10f, 0.20f, 0.34f, 1.00f), new Color(0.44f, 0.88f, 1.00f, 1.00f),
+                15, FontStyle.Bold);
+
+            TitleStyle = MakeTextStyle(21, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.95f, 0.98f, 1f));
+            SubTitleStyle = MakeTextStyle(17, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.94f, 0.97f, 1f));
+            WaveTimerStyle = MakeTextStyle(28, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1.00f, 0.96f, 0.78f));
+            NumericLargeStyle = MakeTextStyle(18, FontStyle.Bold, TextAnchor.MiddleRight, new Color(1.00f, 0.95f, 0.75f));
+            NumericRightStyle = MakeTextStyle(15, FontStyle.Bold, TextAnchor.MiddleRight, Color.white);
+            NumericCenterStyle = MakeTextStyle(15, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            LabelStyle = MakeTextStyle(14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.94f, 0.99f), wordWrap: true);
+            SmallStyle = MakeTextStyle(12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.90f, 0.98f), wordWrap: true);
+            MutedSmallStyle = MakeTextStyle(12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.62f, 0.71f, 0.84f), wordWrap: true);
+            CenterStyle = MakeTextStyle(14, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.94f, 0.97f, 1f), wordWrap: true);
+            BadgeTextStyle = MakeTextStyle(12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        }
+
+        private void BuildCustomIcons()
+        {
+            string[] pattern =
+            {
+                "......PPPP......",
+                ".....PWWWWP.....",
+                "....PWWLLWWP....",
+                "...PWWLLLLWWP...",
+                "..PWWLLCCLLWWP..",
+                ".PWWLLCCCCLLWWP.",
+                ".PWWLLCCCCLLWWP.",
+                "..PWWLLCCLLWWP..",
+                "...PWWLLLLWWP...",
+                "....PWWLLWWP....",
+                ".....PWWWWP.....",
+                "......PPPP......"
+            };
+            int h = pattern.Length;
+            int w = pattern[0].Length;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Point,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            for (int y = 0; y < h; y++)
+            {
+                string row = pattern[h - 1 - y];
+                for (int x = 0; x < w; x++)
+                {
+                    Color col = row[x] switch
+                    {
+                        'P' => new Color(0.45f, 0.16f, 0.72f),
+                        'W' => new Color(0.82f, 0.56f, 1.00f),
+                        'L' => new Color(0.62f, 0.28f, 0.96f),
+                        'C' => new Color(0.96f, 0.88f, 1.00f),
+                        _ => Color.clear
+                    };
+                    tex.SetPixel(x, y, col);
+                }
+            }
+            tex.Apply();
+            _voidCrystalTex = tex;
+            _ownedTextures.Add(tex);
+        }
+
+        public Texture2D GetCurrencyIconTexture(string currencyId)
+        {
+            EnsureInitialized();
+            if (string.Equals(currencyId, "gold", StringComparison.OrdinalIgnoreCase))
+                return RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.Coin)?.texture;
+            if (string.Equals(currencyId, "diamond", StringComparison.OrdinalIgnoreCase))
+                return RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.Diamond)?.texture;
+            if (string.Equals(currencyId, "current_hp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(currencyId, "max_hp", StringComparison.OrdinalIgnoreCase))
+                return RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.Heart)?.texture;
+            if (string.Equals(currencyId, "void_token", StringComparison.OrdinalIgnoreCase))
+                return _voidCrystalTex;
+            return _voidCrystalTex;
+        }
+
+        public static PixelSpriteKind ParseCharacterSpriteKind(string spriteKind)
+        {
+            if (!string.IsNullOrEmpty(spriteKind) &&
+                Enum.TryParse<PixelSpriteKind>(spriteKind, true, out var parsed))
+            {
+                return parsed;
+            }
+            return PixelSpriteKind.Hero;
+        }
+
+        public void DrawPanel(Rect rect, GUIStyle style)
+        {
+            EnsureInitialized();
+            GUI.Box(rect, GUIContent.none, style);
+        }
+
+        public void DrawRoundedBadge(Rect rect, Color fillColor, Color borderColor, float radius = 7f)
+        {
+            EnsureInitialized();
+            Color32 key = new Color32(
+                (byte)Mathf.RoundToInt(fillColor.r * 255f),
+                (byte)Mathf.RoundToInt(fillColor.g * 255f),
+                (byte)Mathf.RoundToInt(fillColor.b * 255f),
+                (byte)Mathf.RoundToInt((borderColor.r * 0.34f + borderColor.g * 0.33f + borderColor.b * 0.33f) * 255f));
+            if (!_roundedBadgeStyleCache.TryGetValue(key, out GUIStyle style) || style.normal.background == null)
+            {
+                int rad = Mathf.Clamp(Mathf.RoundToInt(radius), 4, 10);
+                Texture2D tex = MakeRounded9Slice(24, 24, rad, 1.5f, fillColor, fillColor * 0.82f, borderColor, new Color(1f, 1f, 1f, 0.18f));
+                style = new GUIStyle
+                {
+                    normal = { background = tex },
+                    border = new RectOffset(7, 7, 7, 7)
+                };
+                _roundedBadgeStyleCache[key] = style;
+            }
+
+            GUI.Box(rect, GUIContent.none, style);
+        }
+
+        public void DrawFramedSpriteBadge(Rect rect, Texture tex, Color accentColor, Color bgColor = default)
+        {
+            EnsureInitialized();
+            if (bgColor.a <= 0.01f) bgColor = new Color(0.08f, 0.11f, 0.18f, 0.98f);
+            DrawRoundedBadge(rect, bgColor, accentColor, 8f);
+            if (tex != null)
+            {
+                float pad = Mathf.Clamp(rect.width * 0.14f, 3f, 8f);
+                Rect inner = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height - pad * 2f);
+                GUI.DrawTexture(inner, tex, ScaleMode.ScaleToFit, true);
+            }
+        }
+
+        public void DrawProgressBar(
+            Rect rect,
+            float ratio,
+            Color fillTint,
+            Color borderTint,
+            string overlayText,
+            GUIStyle textStyle,
+            bool showHighlightPulse = false)
+        {
+            EnsureInitialized();
+            ratio = Mathf.Clamp01(ratio);
+
+            Color prev = GUI.color;
+            GUI.color = borderTint;
+            GUI.DrawTextureWithTexCoords(rect, _barTrackTex, new Rect(0, 0, 1, 1));
+            GUI.color = prev;
+
+            if (ratio > 0.005f)
+            {
+                float innerW = Mathf.Max(8f, (rect.width - 4f) * ratio);
+                Rect fillRect = new Rect(rect.x + 2f, rect.y + 2f, innerW, rect.height - 4f);
+                Color tint = fillTint;
+                if (showHighlightPulse)
+                {
+                    float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 8f);
+                    tint = new Color(fillTint.r * pulse, fillTint.g * pulse, fillTint.b * pulse, fillTint.a);
+                }
+                GUI.color = tint;
+                GUI.DrawTexture(fillRect, _barFillTex, ScaleMode.StretchToFill, true);
+                GUI.color = prev;
+            }
+
+            if (!string.IsNullOrEmpty(overlayText))
+            {
+                DrawOutlinedText(rect, overlayText, textStyle ?? NumericCenterStyle, Color.white, new Color(0.03f, 0.04f, 0.07f, 0.96f), 1.4f);
+            }
+        }
+
+        public static void DrawOutlinedText(Rect rect, string text, GUIStyle style, Color textColor, Color outlineColor, float offset = 1.4f)
+        {
+            if (string.IsNullOrEmpty(text) || style == null) return;
+            Color prevColor = GUI.color;
+            Color prevText = style.normal.textColor;
+
+            style.normal.textColor = outlineColor;
+            GUI.Label(new Rect(rect.x - offset, rect.y, rect.width, rect.height), text, style);
+            GUI.Label(new Rect(rect.x + offset, rect.y, rect.width, rect.height), text, style);
+            GUI.Label(new Rect(rect.x, rect.y - offset, rect.width, rect.height), text, style);
+            GUI.Label(new Rect(rect.x, rect.y + offset, rect.width, rect.height), text, style);
+
+            style.normal.textColor = textColor;
+            GUI.Label(rect, text, style);
+
+            style.normal.textColor = prevText;
+            GUI.color = prevColor;
+        }
+
+        public static void DrawShadowText(Rect rect, string text, GUIStyle style, Color textColor, Color shadowColor, float offsetX = 1.2f, float offsetY = 1.4f)
+        {
+            if (string.IsNullOrEmpty(text) || style == null) return;
+            Color prevText = style.normal.textColor;
+
+            style.normal.textColor = shadowColor;
+            GUI.Label(new Rect(rect.x + offsetX, rect.y + offsetY, rect.width, rect.height), text, style);
+
+            style.normal.textColor = textColor;
+            GUI.Label(rect, text, style);
+
+            style.normal.textColor = prevText;
+        }
+
+        public void DrawHorizontalDivider(Rect rect, Color color)
+        {
+            EnsureInitialized();
+            Color prev = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, _whiteTex);
+            GUI.color = prev;
+        }
+
+        private GUIStyle MakeBoxStyle(Texture2D bg, RectOffset border)
+        {
+            return new GUIStyle
+            {
+                normal = { background = bg },
+                border = border,
+                margin = new RectOffset(0, 0, 0, 0),
+                padding = new RectOffset(0, 0, 0, 0)
+            };
+        }
+
+        private GUIStyle MakeTextStyle(int size, FontStyle fontStyle, TextAnchor align, Color color, bool wordWrap = false)
+        {
+            var s = new GUIStyle
+            {
+                font = UIFont,
+                fontSize = size,
+                fontStyle = fontStyle,
+                alignment = align,
+                wordWrap = wordWrap,
+                richText = true
+            };
+            s.normal.textColor = color;
+            return s;
+        }
+
+        private GUIStyle MakeButtonStyle(
+            Color nTop, Color nBot, Color nBorder,
+            Color hTop, Color hBot, Color hBorder,
+            Color aTop, Color aBot, Color aBorder,
+            int fontSize, FontStyle fontStyle = FontStyle.Bold)
+        {
+            const int r = 9;
+            Texture2D normalTex = MakeRounded9Slice(32, 32, r, 1.8f, nTop, nBot, nBorder, new Color(1f, 1f, 1f, 0.22f));
+            Texture2D hoverTex = MakeRounded9Slice(32, 32, r, 2.0f, hTop, hBot, hBorder, new Color(1f, 1f, 1f, 0.32f));
+            Texture2D activeTex = MakeRounded9Slice(32, 32, r, 2.0f, aTop, aBot, aBorder, new Color(0f, 0f, 0f, 0.15f));
+
+            var s = new GUIStyle
+            {
+                font = UIFont,
+                fontSize = fontSize,
+                fontStyle = fontStyle,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = true,
+                border = new RectOffset(r, r, r, r),
+                padding = new RectOffset(8, 8, 4, 4),
+                contentOffset = Vector2.zero
+            };
+            s.normal.background = normalTex;
+            s.normal.textColor = new Color(0.96f, 0.98f, 1f);
+            s.hover.background = hoverTex;
+            s.hover.textColor = Color.white;
+            s.active.background = activeTex;
+            s.active.textColor = new Color(0.90f, 0.96f, 1f);
+            return s;
+        }
+
+        private Texture2D MakeRounded9Slice(
+            int w, int h, int radius, float borderWidth,
+            Color topFill, Color bottomFill, Color borderColor, Color topHighlight)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+
+            float half = radius;
+            for (int y = 0; y < h; y++)
+            {
+                float ty = 1f - (float)y / Mathf.Max(1, h - 1);
+                Color grad = Color.Lerp(topFill, bottomFill, ty);
+                for (int x = 0; x < w; x++)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Abs(x + 0.5f - w * 0.5f) - (w * 0.5f - half));
+                    float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - h * 0.5f) - (h * 0.5f - half));
+                    float distFromCenterCorner = Mathf.Sqrt(dx * dx + dy * dy);
+                    float signedDist = distFromCenterCorner - half; // < 0 inside
+
+                    if (signedDist > 0.75f)
+                    {
+                        tex.SetPixel(x, y, Color.clear);
+                        continue;
+                    }
+
+                    float aa = Mathf.Clamp01(0.75f - signedDist);
+                    Color pixel;
+                    if (signedDist >= -borderWidth)
+                    {
+                        pixel = borderColor;
+                    }
+                    else
+                    {
+                        pixel = grad;
+                        // Subtle top inner sheen for beveled card feel
+                        if (y >= h - 4 && topHighlight.a > 0f)
+                        {
+                            pixel = Color.Lerp(pixel, new Color(topHighlight.r, topHighlight.g, topHighlight.b, pixel.a), topHighlight.a);
+                        }
+                    }
+
+                    pixel.a *= aa;
+                    tex.SetPixel(x, y, pixel);
+                }
+            }
+
+            tex.Apply();
+            _ownedTextures.Add(tex);
+            return tex;
+        }
+
+        private Texture2D MakeGlossyBarTexture(int w, int h, int radius)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.HideAndDontSave
+            };
+
+            for (int y = 0; y < h; y++)
+            {
+                float ny = (float)y / Mathf.Max(1, h - 1);
+                // Top glossy highlight fading to rich body gradient
+                float shade = ny > 0.60f
+                    ? Mathf.Lerp(1.00f, 1.18f, (ny - 0.60f) / 0.40f)
+                    : Mathf.Lerp(0.74f, 1.00f, ny / 0.60f);
+
+                for (int x = 0; x < w; x++)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Abs(x + 0.5f - w * 0.5f) - (w * 0.5f - radius));
+                    float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - h * 0.5f) - (h * 0.5f - radius));
+                    float signedDist = Mathf.Sqrt(dx * dx + dy * dy) - radius;
+                    float aa = Mathf.Clamp01(0.7f - signedDist);
+                    tex.SetPixel(x, y, new Color(Mathf.Min(1f, shade), Mathf.Min(1f, shade), Mathf.Min(1f, shade), aa));
+                }
+            }
+
+            tex.Apply();
+            _ownedTextures.Add(tex);
+            return tex;
+        }
+    }
+}

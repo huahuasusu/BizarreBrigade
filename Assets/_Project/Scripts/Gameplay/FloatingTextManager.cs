@@ -4,7 +4,8 @@ using UnityEngine;
 namespace BizarreBrigade.Gameplay
 {
     /// <summary>
-    /// Lightweight pooled floating combat & feedback text (damage, crits, heals, shop notices).
+    /// Lightweight pooled floating combat & feedback text (damage, crits, heals, shop notices)
+    /// rendered with crisp OS dynamic typography, punchy scale pop-in, and dark outline.
     /// </summary>
     public sealed class FloatingTextManager : MonoBehaviour
     {
@@ -55,7 +56,7 @@ namespace BizarreBrigade.Gameplay
                     _entries.RemoveAt(i);
                     continue;
                 }
-                e.WorldPos.y += dt * 1.4f;
+                e.WorldPos.y += dt * 1.45f;
                 _entries[i] = e;
             }
         }
@@ -63,29 +64,56 @@ namespace BizarreBrigade.Gameplay
         private void OnGUI()
         {
             if (_entries.Count == 0 || Camera.main == null) return;
+            var theme = ProceduralUITheme.Instance;
             if (_normalStyle == null)
             {
-                _normalStyle = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                _bigStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                _normalStyle = new GUIStyle
+                {
+                    font = theme.UIFont,
+                    fontSize = 19,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+                _bigStyle = new GUIStyle
+                {
+                    font = theme.UIFont,
+                    fontSize = 25,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
             }
 
             Camera cam = Camera.main;
-            Color prev = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
+
             for (int i = 0; i < _entries.Count; i++)
             {
                 var e = _entries[i];
                 Vector3 sp = cam.WorldToScreenPoint(e.WorldPos);
                 if (sp.z < 0f) continue;
 
-                float alpha = Mathf.Clamp01(e.Timer / (e.Duration * 0.4f));
-                Color c = e.Color;
-                c.a = alpha;
-                GUI.color = c;
+                float elapsed = e.Duration - e.Timer;
+                float popScale = elapsed < 0.10f
+                    ? Mathf.Lerp(1.38f, 1.0f, elapsed / 0.10f)
+                    : 1.0f;
+                float alpha = Mathf.Clamp01(e.Timer / (e.Duration * 0.38f));
 
+                Color fill = e.Color;
+                fill.a = alpha;
+                Color outline = new Color(0.03f, 0.04f, 0.08f, alpha * 0.96f);
+
+                float guiX = sp.x;
                 float guiY = Screen.height - sp.y;
-                GUI.Label(new Rect(sp.x - 70, guiY - 18, 140, 36), e.Text, e.IsBig ? _bigStyle : _normalStyle);
+
+                Vector2 pivot = new Vector2(guiX, guiY);
+                GUI.matrix = Matrix4x4.TRS(pivot, Quaternion.identity, new Vector3(popScale, popScale, 1f))
+                           * Matrix4x4.Translate(-pivot);
+
+                Rect labelRect = new Rect(guiX - 90f, guiY - 22f, 180f, 44f);
+                ProceduralUITheme.DrawOutlinedText(labelRect, e.Text, e.IsBig ? _bigStyle : _normalStyle, fill, outline, e.IsBig ? 1.8f : 1.4f);
             }
-            GUI.color = prev;
+
+            GUI.matrix = prevMatrix;
         }
     }
 }

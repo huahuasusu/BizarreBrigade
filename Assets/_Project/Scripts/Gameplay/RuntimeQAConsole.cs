@@ -111,9 +111,18 @@ namespace BizarreBrigade.Gameplay
         private void EnsureStyles()
         {
             if (_labelStyle != null) return;
-            _labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
-            _buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 15 };
-            _boxStyle = new GUIStyle(GUI.skin.window) { fontSize = 16 };
+            var t = ProceduralUITheme.Instance;
+            _labelStyle = new GUIStyle(t.SmallStyle) { fontSize = 14, wordWrap = true };
+            _buttonStyle = t.ButtonStyle;
+            _boxStyle = new GUIStyle(t.ModalStyle)
+            {
+                font = t.UIFont,
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperCenter,
+                padding = new RectOffset(14, 14, 28, 12)
+            };
+            _boxStyle.normal.textColor = new Color(0.75f, 0.92f, 1f);
         }
 
         private void OnGUI()
@@ -129,7 +138,7 @@ namespace BizarreBrigade.Gameplay
             {
                 DrawConsoleWindow();
             }
-            else if (GUI.Button(new Rect(14, vh - 46, 210, 34), $"[F1] QA 控制台 (FPS:{_fpsSmooth:F0})", _buttonStyle))
+            else if (GUI.Button(new Rect(14, vh - 46, 224, 32), $"[F1] QA 控制台 (FPS:{_fpsSmooth:F0})", _buttonStyle))
             {
                 _isOpen = true;
             }
@@ -139,7 +148,7 @@ namespace BizarreBrigade.Gameplay
 
         private void DrawConsoleWindow()
         {
-            GUILayout.BeginArea(new Rect(14, 132, 410, 600), "QA / SDET Debug Console ([F1] 隐藏)", _boxStyle);
+            GUILayout.BeginArea(new Rect(14, 152, 420, 560), "QA / SDET Console ([F1] 隐藏)", _boxStyle);
 
             GUILayout.Space(6);
             float monoMb = Profiler.GetMonoUsedSizeLong() / (1024f * 1024f);

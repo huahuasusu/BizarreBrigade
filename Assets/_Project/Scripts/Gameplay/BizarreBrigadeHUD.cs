@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Text;
 using BizarreBrigade.Core;
 using UnityEngine;
@@ -6,9 +8,9 @@ using UnityEngine.SceneManagement;
 namespace BizarreBrigade.Gameplay
 {
     /// <summary>
-    /// Bizarre Brigade style HUD:
-    /// Top-Left HP/Gold, Top-Center Wave/Timer, Top-Right Score/Synergies,
-    /// Bottom Boss HP bar, Physical Shop interaction card, and K-key 3-tab Detail modal.
+    /// Stylized Bizarre Brigade x ZZZ Arcade HUD:
+    /// 9-slice rounded panels, crisp dynamic typography with outline/shadow,
+    /// pixel-sprite icon badges, interactive hover/active buttons, and 3-tab K-key modal.
     /// </summary>
     public sealed class BizarreBrigadeHUD : MonoBehaviour
     {
@@ -18,20 +20,12 @@ namespace BizarreBrigade.Gameplay
         private EnemyManager _enemies;
         private ShopArenaController _shopArena;
         private DropManager _drops;
-        private readonly System.Collections.Generic.List<Vector3> _chestPositions = new System.Collections.Generic.List<Vector3>(4);
+        private readonly List<Vector3> _chestPositions = new List<Vector3>(4);
 
         private bool _detailOpen;
         private int _detailTab; // 0: 属性, 1: 旅伴, 2: 遗物
         private Vector2 _detailScroll;
         private string _selectedCharId = "AGong";
-
-        private GUIStyle _titleStyle;
-        private GUIStyle _waveTimerStyle;
-        private GUIStyle _labelStyle;
-        private GUIStyle _smallStyle;
-        private GUIStyle _buttonStyle;
-        private GUIStyle _centerStyle;
-        private Texture2D _solidTex;
 
         public void Initialize(
             GameManager gm,
@@ -67,22 +61,10 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        private void EnsureStyles()
-        {
-            if (_labelStyle != null) return;
-            _solidTex = Texture2D.whiteTexture;
-            _titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _waveTimerStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
-            _smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true };
-            _buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 15, fontStyle = FontStyle.Bold };
-            _centerStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        }
-
         private void OnGUI()
         {
             if (_gm == null) return;
-            EnsureStyles();
+            var t = ProceduralUITheme.Instance;
 
             float scale = Mathf.Clamp(Screen.height / 720f, 1.0f, 2.2f);
             float vw = Screen.width / scale;
@@ -93,124 +75,214 @@ namespace BizarreBrigade.Gameplay
 
             if (!_gm.IsRunStarted)
             {
-                DrawCharacterSelect(vw, vh);
+                DrawCharacterSelect(t, vw, vh);
                 GUI.matrix = prev;
                 return;
             }
 
-            DrawTopHud(vw);
+            DrawTopHud(t, vw, vh);
 
             GamePhase phase = _gm.StateMachine.CurrentPhase;
             if (phase == GamePhase.Combat)
             {
-                DrawBossBar(vw, vh);
-                DrawOffscreenChestIndicators(vw, vh, scale);
+                DrawBossBar(t, vw, vh);
+                DrawOffscreenChestIndicators(t, vw, vh, scale);
             }
             else if (phase == GamePhase.Shop)
             {
-                DrawShopInteractionCard(vw, vh);
+                DrawShopInteractionCard(t, vw, vh);
             }
             else if (phase == GamePhase.Victory || phase == GamePhase.GameOver)
             {
-                DrawEndOverlay(vw, vh, phase == GamePhase.Victory);
+                DrawEndOverlay(t, vw, vh, phase == GamePhase.Victory);
             }
 
             if (_detailOpen)
             {
-                DrawDetailModal(vw, vh);
+                DrawDetailModal(t, vw, vh);
             }
 
             GUI.matrix = prev;
         }
 
-        private void DrawTopHud(float vw)
+        private void DrawTopHud(ProceduralUITheme t, float vw, float vh)
         {
             var sm = _gm.StateMachine;
 
-            // Top-Left: HP, Currencies (dynamically driven by currencies.json), Companions
+            // --- Top-Left: HP Bar, Dynamic Currencies, Companion Slots ---
             var currencies = ConfigDatabase.GetOrLoadDefault().Currencies;
             int hudCurrCount = 0;
             for (int i = 0; i < currencies.Count; i++)
             {
                 if (currencies[i].showInHud) hudCurrCount++;
             }
-            float panelH = Mathf.Max(102f, 60f + hudCurrCount * 24f);
-            DrawRect(new Rect(14, 12, 260, panelH), new Color(0.08f, 0.10f, 0.14f, 0.85f));
+            int effectiveRows = hudCurrCount > 0 ? hudCurrCount : 2;
+            float panelH = 66f + effectiveRows * 28f;
+            t.DrawPanel(new Rect(14, 12, 276, panelH), t.PanelStyle);
+
             int hp = _player != null ? _player.CurrentHP : 0;
             int maxHp = _player != null ? Mathf.Max(1, _player.Stats.GetInt(StatType.MaxHP)) : 15;
             float hpRatio = Mathf.Clamp01((float)hp / maxHp);
+            bool lowHp = hpRatio <= 0.30f;
 
-            DrawRect(new Rect(22, 20, 244, 24), new Color(0.22f, 0.08f, 0.10f, 1f));
-            DrawRect(new Rect(24, 22, 240 * hpRatio, 20), new Color(0.86f, 0.24f, 0.34f, 1f));
-            GUI.Label(new Rect(24, 22, 240, 20), $"{hp} / {maxHp}", _centerStyle);
+            Texture2D heartTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.Heart)?.texture;
+            if (heartTex != null)
+            {
+                GUI.DrawTexture(new Rect(24, 23, 22, 22), heartTex, ScaleMode.ScaleToFit, true);
+            }
 
-            float cy = 50f;
+            t.DrawProgressBar(
+                new Rect(50, 21, 226, 26),
+                hpRatio,
+                lowHp ? new Color(0.98f, 0.22f, 0.28f, 1f) : new Color(0.92f, 0.26f, 0.38f, 1f),
+                lowHp ? new Color(1.00f, 0.45f, 0.45f, 1f) : new Color(0.42f, 0.24f, 0.32f, 1f),
+                $"{hp} / {maxHp}",
+                t.NumericCenterStyle,
+                lowHp);
+
+            // Currency sub-panel + Companion pill
+            float listTop = 53f;
+            t.DrawPanel(new Rect(22, listTop, 260, effectiveRows * 28f + 4f), t.SubCardStyle);
+
+            float cy = listTop + 4f;
             if (hudCurrCount > 0)
             {
+                bool firstRow = true;
                 for (int i = 0; i < currencies.Count; i++)
                 {
                     var cur = currencies[i];
                     if (!cur.showInHud) continue;
-                    string rightLabel = i == 0 ? $"    旅伴: {_companions?.Companions.Count ?? 0}/{_player?.Stats.GetInt(StatType.MaxCompanions) ?? 6}" : "";
-                    GUI.Label(new Rect(24, cy, 244, 22), $"{cur.displayName}: {_gm.Shop.GetCurrency(cur.id)}{rightLabel}", _labelStyle);
-                    cy += 24f;
+
+                    Texture2D icon = t.GetCurrencyIconTexture(cur.id);
+                    if (icon != null)
+                    {
+                        GUI.DrawTexture(new Rect(30, cy + 3, 20, 20), icon, ScaleMode.ScaleToFit, true);
+                    }
+
+                    if (!ColorUtility.TryParseHtmlString(cur.colorHex, out Color curCol))
+                        curCol = new Color(1f, 0.88f, 0.45f);
+
+                    ProceduralUITheme.DrawShadowText(new Rect(56, cy + 2, 76, 22), cur.displayName, t.SmallStyle, new Color(0.84f, 0.90f, 0.98f), new Color(0f, 0f, 0f, 0.7f));
+                    string valStr = _gm.Shop.GetCurrency(cur.id).ToString();
+                    ProceduralUITheme.DrawOutlinedText(
+                        new Rect(firstRow ? 112 : 132, cy + 1, firstRow ? 60 : 140, 24),
+                        valStr,
+                        t.NumericRightStyle,
+                        curCol,
+                        new Color(0.03f, 0.04f, 0.08f, 0.95f),
+                        1.3f);
+
+                    if (firstRow)
+                    {
+                        int compCnt = _companions?.Companions.Count ?? 0;
+                        int compMax = _player?.Stats.GetInt(StatType.MaxCompanions) ?? 6;
+                        t.DrawRoundedBadge(new Rect(180, cy + 2, 94, 22), new Color(0.14f, 0.22f, 0.34f, 0.96f), new Color(0.35f, 0.70f, 0.95f, 0.9f), 7f);
+                        ProceduralUITheme.DrawShadowText(
+                            new Rect(182, cy + 2, 90, 22),
+                            $"旅伴 {compCnt}/{compMax}",
+                            t.BadgeTextStyle,
+                            new Color(0.82f, 0.95f, 1f),
+                            new Color(0f, 0f, 0f, 0.75f));
+                        firstRow = false;
+                    }
+                    cy += 28f;
                 }
             }
             else
             {
-                GUI.Label(new Rect(24, 52, 240, 24), $"金币: {_gm.Shop.Gold}    旅伴: {_companions?.Companions.Count ?? 0}/{_player?.Stats.GetInt(StatType.MaxCompanions) ?? 6}", _labelStyle);
-                GUI.Label(new Rect(24, 78, 240, 24), $"钻石: {_gm.Shop.Diamonds}", _labelStyle);
+                int compCnt = _companions?.Companions.Count ?? 0;
+                int compMax = _player?.Stats.GetInt(StatType.MaxCompanions) ?? 6;
+                ProceduralUITheme.DrawOutlinedText(new Rect(32, cy + 2, 140, 22), $"金币 {_gm.Shop.Gold}", t.LabelStyle, new Color(1f, 0.86f, 0.25f), Color.black);
+                ProceduralUITheme.DrawShadowText(new Rect(180, cy + 2, 90, 22), $"旅伴 {compCnt}/{compMax}", t.BadgeTextStyle, Color.white, Color.black);
+                ProceduralUITheme.DrawOutlinedText(new Rect(32, cy + 30, 140, 22), $"钻石 {_gm.Shop.Diamonds}", t.LabelStyle, new Color(0.45f, 0.88f, 1f), Color.black);
             }
 
-            // Top-Center: Wave & Timer
+            // --- Top-Center: Wave & Timer Capsule ---
             float cx = vw * 0.5f;
-            DrawRect(new Rect(cx - 110, 12, 220, 66), new Color(0.08f, 0.10f, 0.14f, 0.85f));
-            GUI.Label(new Rect(cx - 105, 16, 210, 24), $"第 {sm.CurrentWave} 波", _titleStyle);
-            string sub = sm.CurrentPhase == GamePhase.Shop ? (_gm.Shop.IsBlackMarket ? "黑市商店" : "商店阶段") : $"{Mathf.CeilToInt(sm.WaveTimeRemaining)}";
-            GUI.Label(new Rect(cx - 105, 40, 210, 32), sub, _waveTimerStyle);
+            bool isBlackMarketShop = sm.CurrentPhase == GamePhase.Shop && _gm.Shop.IsBlackMarket;
+            t.DrawPanel(new Rect(cx - 122, 12, 244, 78), isBlackMarketShop ? t.BlackMarketStyle : t.PanelStyle);
 
-            // Top-Right: Score Capsule + Visual Synergy Progress Pills (e.g. 2/3, 1/2)
-            DrawRect(new Rect(vw - 274, 12, 260, 114), new Color(0.08f, 0.10f, 0.14f, 0.85f));
-            DrawRect(new Rect(vw - 262, 20, 236, 28), new Color(0.24f, 0.22f, 0.45f, 1f));
-            GUI.Label(new Rect(vw - 262, 22, 236, 24), $"得分: {_gm.Score}", _centerStyle);
-            DrawSynergyPills(vw - 262, 54);
+            t.DrawPanel(new Rect(cx - 56, 18, 112, 22), isBlackMarketShop ? t.PillPurpleStyle : t.PillDarkStyle);
+            ProceduralUITheme.DrawShadowText(
+                new Rect(cx - 56, 18, 112, 22),
+                $"第 {sm.CurrentWave} 波",
+                t.BadgeTextStyle,
+                new Color(0.85f, 0.94f, 1f),
+                new Color(0f, 0f, 0f, 0.8f));
 
-            if (GUI.Button(new Rect(vw - 234, vhOrFallback() - 44, 106, 30), AudioManager.Instance != null && AudioManager.Instance.IsMuted ? "[M] 音效:关" : "[M] 音效:开", _smallStyle))
+            if (sm.CurrentPhase == GamePhase.Shop)
+            {
+                string sub = _gm.Shop.IsBlackMarket ? "黑市商人" : "商店阶段";
+                Color subCol = _gm.Shop.IsBlackMarket ? new Color(0.92f, 0.62f, 1f) : new Color(0.42f, 0.95f, 0.78f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx - 110, 44, 220, 36), sub, t.TitleStyle, subCol, new Color(0.03f, 0.04f, 0.08f), 1.6f);
+            }
+            else
+            {
+                int sec = Mathf.CeilToInt(sm.WaveTimeRemaining);
+                bool urgent = sec <= 5 && sec > 0;
+                Color timerCol = urgent ? new Color(1f, 0.42f, 0.32f) : new Color(1f, 0.96f, 0.76f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx - 110, 40, 220, 42), sec.ToString(), t.WaveTimerStyle, timerCol, new Color(0.03f, 0.04f, 0.08f), 2.0f);
+            }
+
+            // --- Top-Right: Score Capsule + Visual Synergy Pills ---
+            t.DrawPanel(new Rect(vw - 286, 12, 272, 118), t.PanelStyle);
+            t.DrawPanel(new Rect(vw - 274, 20, 248, 32), t.PillPurpleStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(vw - 262, 24, 60, 24), "SCORE", t.MutedSmallStyle, new Color(0.76f, 0.80f, 1f), new Color(0f, 0f, 0f, 0.65f));
+            ProceduralUITheme.DrawOutlinedText(new Rect(vw - 200, 21, 162, 28), _gm.Score.ToString("N0"), t.NumericLargeStyle, new Color(1f, 0.92f, 0.48f), new Color(0.04f, 0.04f, 0.10f), 1.5f);
+
+            DrawSynergyPills(t, vw - 274, 58);
+
+            // --- Bottom-Right Quick Controls ---
+            string muteLabel = AudioManager.Instance != null && AudioManager.Instance.IsMuted ? "[M] 音效: 关" : "[M] 音效: 开";
+            if (GUI.Button(new Rect(vw - 242, vh - 46, 110, 32), muteLabel, t.ButtonStyle))
             {
                 if (AudioManager.Instance != null) AudioManager.Instance.IsMuted = !AudioManager.Instance.IsMuted;
             }
 
-            if (GUI.Button(new Rect(vw - 120, vhOrFallback() - 44, 106, 30), "[K] 详情", _smallStyle))
+            if (GUI.Button(new Rect(vw - 124, vh - 46, 110, 32), "[K] 详情", t.TabActiveStyle))
             {
                 _detailOpen = !_detailOpen;
                 Time.timeScale = _detailOpen ? 0f : 1f;
             }
         }
 
-        private float vhOrFallback() => Mathf.Clamp(Screen.height / Mathf.Clamp(Screen.height / 720f, 1.0f, 2.2f), 400f, 1200f);
-
-        private void DrawBossBar(float vw, float vh)
+        private void DrawBossBar(ProceduralUITheme t, float vw, float vh)
         {
             if (_enemies == null || _enemies.ActiveBoss == null || _enemies.ActiveBoss.IsDead) return;
             EnemyAgent boss = _enemies.ActiveBoss;
             float ratio = Mathf.Clamp01((float)boss.CurrentHP / Mathf.Max(1, boss.MaxHP));
 
-            float bw = Mathf.Min(560f, vw - 120f);
+            float bw = Mathf.Min(580f, vw - 120f);
             float bx = (vw - bw) * 0.5f;
-            float by = vh - 58f;
+            float by = vh - 74f;
 
-            GUI.Label(new Rect(bx, by - 24f, bw, 22f), boss.BossName ?? "暗影梦魇", _labelStyle);
-            DrawRect(new Rect(bx, by, bw, 20f), new Color(0.15f, 0.05f, 0.08f, 0.9f));
-            DrawRect(new Rect(bx + 2, by + 2, (bw - 4) * ratio, 16f), new Color(0.92f, 0.22f, 0.24f, 1f));
+            t.DrawPanel(new Rect(bx - 12f, by - 10f, bw + 24f, 64f), t.PanelStyle);
+
+            Texture2D bossTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.EnemyBoss)?.texture;
+            t.DrawFramedSpriteBadge(new Rect(bx - 2f, by - 2f, 48f, 48f), bossTex, new Color(0.95f, 0.28f, 0.34f, 1f), new Color(0.18f, 0.06f, 0.10f, 0.98f));
+
+            float barX = bx + 56f;
+            float barW = bw - 62f;
+            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 4f, barW * 0.65f, 22f), boss.BossName ?? "暗影梦魇", t.SubTitleStyle, new Color(1f, 0.85f, 0.88f), Color.black, 1.3f);
+            ProceduralUITheme.DrawOutlinedText(new Rect(barX, by - 2f, barW, 20f), $"{boss.CurrentHP} / {boss.MaxHP}", t.NumericRightStyle, new Color(1f, 0.72f, 0.72f), Color.black, 1.2f);
+
+            t.DrawProgressBar(
+                new Rect(barX, by + 20f, barW, 22f),
+                ratio,
+                new Color(0.95f, 0.22f, 0.28f, 1f),
+                new Color(0.75f, 0.20f, 0.28f, 1f),
+                $"{ratio * 100f:F0}%",
+                t.BadgeTextStyle);
         }
 
-        private void DrawOffscreenChestIndicators(float vw, float vh, float scale)
+        private void DrawOffscreenChestIndicators(ProceduralUITheme t, float vw, float vh, float scale)
         {
             if (_drops == null || Camera.main == null) return;
             _drops.FillActiveChestPositions(_chestPositions);
             if (_chestPositions.Count == 0) return;
 
             Camera cam = Camera.main;
+            Texture2D chestTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.Chest)?.texture;
             for (int i = 0; i < _chestPositions.Count; i++)
             {
                 Vector3 sp = cam.WorldToScreenPoint(_chestPositions[i]);
@@ -221,32 +293,42 @@ namespace BizarreBrigade.Gameplay
                 bool onScreen = gx >= 20f && gx <= vw - 20f && gy >= 20f && gy <= vh - 20f;
                 if (onScreen) continue;
 
-                float clampedX = Mathf.Clamp(gx, 46f, vw - 110f);
-                float clampedY = Mathf.Clamp(gy, 110f, vh - 56f);
-                DrawRect(new Rect(clampedX - 4, clampedY - 4, 86f, 28f), new Color(0.75f, 0.56f, 0.12f, 0.92f));
-                GUI.Label(new Rect(clampedX, clampedY - 2, 78f, 24f), "宝箱在此", _smallStyle);
+                float clampedX = Mathf.Clamp(gx, 24f, vw - 112f);
+                float clampedY = Mathf.Clamp(gy, 108f, vh - 58f);
+                t.DrawPanel(new Rect(clampedX, clampedY, 90f, 32f), t.PillGoldStyle);
+                if (chestTex != null)
+                {
+                    GUI.DrawTexture(new Rect(clampedX + 7f, clampedY + 5f, 22f, 22f), chestTex, ScaleMode.ScaleToFit, true);
+                }
+                ProceduralUITheme.DrawOutlinedText(new Rect(clampedX + 30f, clampedY + 5f, 54f, 22f), "宝箱", t.BadgeTextStyle, new Color(1f, 0.94f, 0.65f), new Color(0.2f, 0.1f, 0f), 1.2f);
             }
         }
 
-        private void DrawShopInteractionCard(float vw, float vh)
+        private void DrawShopInteractionCard(ProceduralUITheme t, float vw, float vh)
         {
             if (_shopArena == null) return;
 
-            float cw = Mathf.Min(560f, vw - 40f);
+            float cw = Mathf.Min(610f, vw - 40f);
             float cx = (vw - cw) * 0.5f;
-            float cy = vh - 160f;
+            float cy = vh - 168f;
+            bool isBm = _gm.Shop.IsBlackMarket;
 
             if (_shopArena.CurrentInteractType == ShopInteractType.None)
             {
-                DrawRect(new Rect(cx, vh - 54f, cw, 38f), new Color(0.08f, 0.10f, 0.14f, 0.85f));
-                string banner = _gm.Shop.IsBlackMarket
-                    ? "黑市商人降临：消耗【钻石 / 血量 / 血量上限】购买特殊旅伴与黑市遗物！"
-                    : "商店关卡：WASD 走近上方木箱查看/购买，蓝色刷新台刷新，下方绿色传送门进入下一波";
-                GUI.Label(new Rect(cx + 10, vh - 48f, cw - 20, 26f), banner, _centerStyle);
+                t.DrawPanel(new Rect(cx, vh - 56f, cw, 40f), isBm ? t.BlackMarketStyle : t.PanelStyle);
+                string banner = isBm
+                    ? "黑市商人降临：消耗【钻石 / 血量 / 血量上限】购买高阶旅伴与遗物"
+                    : "商店阶段：WASD 走近上方货箱购买，蓝色刷新台刷新，下方绿色传送门出发";
+                ProceduralUITheme.DrawShadowText(
+                    new Rect(cx + 14, vh - 49f, cw - 28, 26f),
+                    banner,
+                    t.CenterStyle,
+                    isBm ? new Color(0.92f, 0.72f, 1f) : new Color(0.84f, 0.94f, 1f),
+                    new Color(0f, 0f, 0f, 0.8f));
                 return;
             }
 
-            DrawRect(new Rect(cx, cy, cw, 144f), _gm.Shop.IsBlackMarket ? new Color(0.16f, 0.08f, 0.22f, 0.96f) : new Color(0.10f, 0.12f, 0.17f, 0.95f));
+            t.DrawPanel(new Rect(cx, cy, cw, 152f), isBm ? t.BlackMarketStyle : t.ModalStyle);
 
             if (_shopArena.CurrentInteractType == ShopInteractType.OfferSlot)
             {
@@ -265,36 +347,71 @@ namespace BizarreBrigade.Gameplay
                         _ => "金币"
                     };
 
-                string tagPreview = "";
+                // Left Framed Pixel Sprite Preview
+                Texture2D itemTex = entry != null ? RuntimeSpriteFactory.GetPixelSprite(entry.SpriteKind)?.texture : null;
+                Color accent = entry != null ? entry.ThemeColor : new Color(0.45f, 0.85f, 1f);
+                t.DrawFramedSpriteBadge(new Rect(cx + 16, cy + 20, 88, 88), itemTex, accent);
+
+                // Type pill below sprite
+                t.DrawPanel(new Rect(cx + 16, cy + 114, 88, 22), offer.IsCompanion ? t.PillPurpleStyle : t.PillGoldStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 16, cy + 114, 88, 22), offer.IsCompanion ? "旅伴" : "遗物道具", t.BadgeTextStyle, Color.white, Color.black);
+
+                // Center Info + Synergy Badges
+                float infoX = cx + 118f;
+                float infoW = cw - 294f;
+                ProceduralUITheme.DrawOutlinedText(new Rect(infoX, cy + 14, infoW, 28), offer.DisplayName, t.SubTitleStyle, new Color(1f, 0.96f, 0.82f), Color.black, 1.4f);
+
+                float descTop = cy + 44f;
                 if (offer.IsCompanion && entry != null && entry.Tags.Length > 0)
                 {
-                    var parts = new System.Collections.Generic.List<string>(entry.Tags.Length);
-                    foreach (var t in entry.Tags)
+                    float tagX = infoX;
+                    for (int i = 0; i < entry.Tags.Length; i++)
                     {
-                        int cur = _companions.ActiveSynergies.TryGetValue(t, out var st) ? st.Count : 0;
-                        int next = st.NextThreshold > 0 ? st.NextThreshold : SynergyCalculator.GetThresholds(t)[0];
-                        parts.Add($"{SynergyCalculator.GetTagDisplayName(t)} {cur}/{next}");
+                        var tag = entry.Tags[i];
+                        int cur = _companions.ActiveSynergies.TryGetValue(tag, out var st) ? st.Count : 0;
+                        int next = st.NextThreshold > 0 ? st.NextThreshold : SynergyCalculator.GetThresholds(tag)[0];
+                        string tagStr = $"{SynergyCalculator.GetTagDisplayName(tag)} {cur}/{next}";
+                        float tw = Mathf.Max(78f, tagStr.Length * 11f + 16f);
+                        if (tagX + tw <= infoX + infoW)
+                        {
+                            t.DrawPanel(new Rect(tagX, cy + 44, tw, 22), st.ActiveTier > 0 ? t.PillActiveStyle : t.PillDarkStyle);
+                            ProceduralUITheme.DrawShadowText(new Rect(tagX, cy + 44, tw, 22), tagStr, t.BadgeTextStyle, Color.white, Color.black);
+                            tagX += tw + 6f;
+                        }
                     }
-                    tagPreview = $"  [{string.Join(" · ", parts)}]";
+                    descTop = cy + 72f;
                 }
 
-                GUI.Label(new Rect(cx + 18, cy + 12, cw - 180, 28), $"{offer.DisplayName}  ({(offer.IsCompanion ? "旅伴" : "道具")}){tagPreview}", _titleStyle);
-                GUI.Label(new Rect(cx + 18, cy + 44, cw - 180, 82), entry != null ? entry.Description : "", _labelStyle);
+                t.DrawPanel(new Rect(infoX, descTop, infoW, cy + 138f - descTop), t.SubCardStyle);
+                ProceduralUITheme.DrawShadowText(
+                    new Rect(infoX + 10, descTop + 6, infoW - 20, cy + 132f - descTop),
+                    entry != null ? entry.Description : "",
+                    t.SmallStyle,
+                    new Color(0.86f, 0.92f, 0.99f),
+                    new Color(0f, 0f, 0f, 0.7f));
 
+                // Right Action Buttons
+                float btnX = cx + cw - 162f;
                 if (offer.IsPurchased)
                 {
                     GUI.enabled = false;
-                    GUI.Button(new Rect(cx + cw - 160, cy + 20, 142, 44), "已售罄", _buttonStyle);
+                    GUI.Button(new Rect(btnX, cy + 24, 144, 48), "已售罄", t.ButtonStyle);
                     GUI.enabled = true;
                 }
                 else
                 {
-                    if (GUI.Button(new Rect(cx + cw - 160, cy + 20, 142, 44), $"{price} {unit} [J]", _buttonStyle))
+                    Texture2D curTex = t.GetCurrencyIconTexture(offer.CurrencyId);
+                    if (GUI.Button(new Rect(btnX, cy + 20, 144, 52), $"   {price} {unit} [J]", t.PrimaryButtonStyle))
                     {
                         _shopArena.TryBuySlot(_shopArena.CurrentSlotIndex);
                     }
-                    string lockTxt = offer.IsLocked ? "已锁定" : "锁定";
-                    if (GUI.Button(new Rect(cx + cw - 160, cy + 74, 142, 36), lockTxt, _smallStyle))
+                    if (curTex != null)
+                    {
+                        GUI.DrawTexture(new Rect(btnX + 10, cy + 36, 20, 20), curTex, ScaleMode.ScaleToFit, true);
+                    }
+
+                    string lockTxt = offer.IsLocked ? "已锁定 (点击解锁)" : "锁定商品";
+                    if (GUI.Button(new Rect(btnX, cy + 84, 144, 42), lockTxt, offer.IsLocked ? t.AccentButtonStyle : t.ButtonStyle))
                     {
                         _gm.Shop.ToggleLock(_shopArena.CurrentSlotIndex);
                     }
@@ -303,108 +420,118 @@ namespace BizarreBrigade.Gameplay
             else if (_shopArena.CurrentInteractType == ShopInteractType.RerollStation)
             {
                 int cost = _gm.Shop.GetCurrentRerollCost(_player.Stats.Get(StatType.RerollDiscount));
-                GUI.Label(new Rect(cx + 20, cy + 22, cw - 40, 32), $"刷新商店商品（本次消耗 {cost} 金币）", _titleStyle);
-                if (GUI.Button(new Rect(cx + cw * 0.5f - 100, cy + 74, 200, 44), $"刷新商品 [J]", _buttonStyle))
+                Texture2D rerollTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.RerollButton)?.texture;
+                t.DrawFramedSpriteBadge(new Rect(cx + 24, cy + 32, 84, 84), rerollTex, new Color(0.35f, 0.85f, 1f));
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx + 126, cy + 28, cw - 150, 32), $"刷新商店商品（本次消耗 {cost} 金币）", t.SubTitleStyle, Color.white, Color.black, 1.4f);
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 126, cy + 62, cw - 150, 22), "已锁定的商品槽位将在刷新时为你保留", t.MutedSmallStyle, new Color(0.68f, 0.78f, 0.92f), Color.black);
+                if (GUI.Button(new Rect(cx + 126, cy + 92, 210, 44), "刷新商品 [J]", t.AccentButtonStyle))
                 {
                     _shopArena.TryReroll();
                 }
             }
             else if (_shopArena.CurrentInteractType == ShopInteractType.NextWavePortal)
             {
-                GUI.Label(new Rect(cx + 20, cy + 22, cw - 40, 32), $"准备就绪：进入第 {_gm.StateMachine.CurrentWave + 1} 波", _titleStyle);
-                if (GUI.Button(new Rect(cx + cw * 0.5f - 110, cy + 74, 220, 44), $"出发下一波 [J]", _buttonStyle))
+                Texture2D portalTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.NextPortal)?.texture;
+                t.DrawFramedSpriteBadge(new Rect(cx + 24, cy + 32, 84, 84), portalTex, new Color(0.35f, 0.95f, 0.55f));
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx + 126, cy + 28, cw - 150, 32), $"整备完成：准备进入第 {_gm.StateMachine.CurrentWave + 1} 波", t.SubTitleStyle, new Color(0.75f, 1f, 0.82f), Color.black, 1.4f);
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 126, cy + 62, cw - 150, 22), "进入新波次后将自动回满生命并开启战斗计时", t.MutedSmallStyle, new Color(0.68f, 0.78f, 0.92f), Color.black);
+                if (GUI.Button(new Rect(cx + 126, cy + 92, 220, 44), "出发下一波 [J]", t.PrimaryButtonStyle))
                 {
                     _gm.ContinueToNextWave();
                 }
             }
         }
 
-        private void DrawDetailModal(float vw, float vh)
+        private void DrawDetailModal(ProceduralUITheme t, float vw, float vh)
         {
-            DrawRect(new Rect(0, 0, vw, vh), new Color(0.02f, 0.04f, 0.08f, 0.78f));
-            float w = Mathf.Min(720f, vw - 40f);
-            float h = Mathf.Min(580f, vh - 40f);
-            float x = (vw - w) * 0.5f, y = (vh - h) * 0.5f;
-            DrawRect(new Rect(x, y, w, h), new Color(0.10f, 0.14f, 0.21f, 0.98f));
+            Color prev = GUI.color;
+            GUI.color = new Color(0.01f, 0.02f, 0.05f, 0.80f);
+            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
+            GUI.color = prev;
 
-            // Top 3 official pill tabs: 属性 / 旅伴 / 遗物
-            string[] tabTitles = { "属性", "旅伴", "遗物" };
-            float tabW = 136f;
+            float w = Mathf.Min(760f, vw - 40f);
+            float h = Mathf.Min(600f, vh - 40f);
+            float x = (vw - w) * 0.5f, y = (vh - h) * 0.5f;
+            t.DrawPanel(new Rect(x, y, w, h), t.ModalStyle);
+
+            string[] tabTitles = { "属性总览", "旅伴与羁绊", "遗物图鉴" };
+            float tabW = 148f;
             float tabsStartX = x + (w - tabW * 3f - 24f) * 0.5f;
             for (int i = 0; i < 3; i++)
             {
                 float tx = tabsStartX + i * (tabW + 12f);
                 bool active = _detailTab == i;
-                DrawRect(new Rect(tx - 2, y + 14, tabW + 4, 40), active ? new Color(0.45f, 0.85f, 0.98f, 1f) : new Color(0.20f, 0.26f, 0.36f, 1f));
-                DrawRect(new Rect(tx, y + 16, tabW, 36), active ? new Color(0.18f, 0.28f, 0.42f, 1f) : new Color(0.12f, 0.16f, 0.24f, 1f));
-                if (GUI.Button(new Rect(tx, y + 16, tabW, 36), tabTitles[i], _centerStyle))
+                if (GUI.Button(new Rect(tx, y + 16, tabW, 38), tabTitles[i], active ? t.TabActiveStyle : t.TabNormalStyle))
                 {
                     _detailTab = i;
                     _detailScroll = Vector2.zero;
                 }
             }
 
-            if (GUI.Button(new Rect(x + w - 96, y + 18, 80, 32), "关闭 [K]", _smallStyle))
+            if (GUI.Button(new Rect(x + w - 104, y + 18, 86, 34), "关闭 [K]", t.ButtonStyle))
             {
                 _detailOpen = false;
                 Time.timeScale = 1f;
             }
 
-            Rect contentRect = new Rect(x + 22, y + 68, w - 44, h - 86);
-            if (_detailTab == 0) DrawStatsTab(contentRect);
-            else if (_detailTab == 1) DrawCompanionsTab(contentRect);
-            else DrawRelicsTab(contentRect);
+            t.DrawHorizontalDivider(new Rect(x + 22, y + 62, w - 44, 1.5f), new Color(0.28f, 0.45f, 0.68f, 0.55f));
+
+            Rect contentRect = new Rect(x + 22, y + 72, w - 44, h - 90);
+            if (_detailTab == 0) DrawStatsTab(t, contentRect);
+            else if (_detailTab == 1) DrawCompanionsTab(t, contentRect);
+            else DrawRelicsTab(t, contentRect);
         }
 
-        private void DrawStatsTab(Rect area)
+        private void DrawStatsTab(ProceduralUITheme t, Rect area)
         {
             if (_player == null) return;
             var s = _player.Stats;
 
-            // Top 2x4 Grid matching official Bizarre Brigade layout
-            (string name, string val, Color col)[] topGrid =
+            (string glyph, string name, string val, Color col)[] topGrid =
             {
-                ("生命", $"{_player.CurrentHP}/{s.GetInt(StatType.MaxHP)}", new Color(0.35f, 0.88f, 0.42f)),
-                ("碰撞伤害", $"{s.GetInt(StatType.CollisionDmg)}", new Color(0.95f, 0.45f, 0.35f)),
-                ("生命恢复", $"{s.Get(StatType.HPRegen):F0}", new Color(0.85f, 0.92f, 0.35f)),
-                ("攻击范围", $"{s.Get(StatType.AttackRange):F0}", new Color(0.42f, 0.82f, 0.95f)),
-                ("穿透数量", $"{s.GetInt(StatType.Pierce)}", new Color(0.65f, 0.72f, 0.95f)),
-                ("暴击率", $"{s.Get(StatType.CritRate) * 100f:F0}%", new Color(0.98f, 0.72f, 0.22f)),
-                ("分数倍率", $"{s.Get(StatType.ScoreMultiplier) * 100f:F0}%", new Color(0.45f, 0.85f, 0.85f)),
-                ("速度", $"{s.Get(StatType.MoveSpeed):F1}", new Color(0.55f, 0.88f, 0.95f))
+                ("♥", "生命", $"{_player.CurrentHP}/{s.GetInt(StatType.MaxHP)}", new Color(0.35f, 0.90f, 0.46f)),
+                ("⚔", "碰撞伤害", $"{s.GetInt(StatType.CollisionDmg)}", new Color(0.98f, 0.45f, 0.35f)),
+                ("+", "生命恢复", $"{s.Get(StatType.HPRegen):F1}/s", new Color(0.84f, 0.94f, 0.36f)),
+                ("◎", "攻击范围", $"{s.Get(StatType.AttackRange):F1}", new Color(0.42f, 0.84f, 0.98f)),
+                ("»", "穿透数量", $"{s.GetInt(StatType.Pierce)}", new Color(0.66f, 0.74f, 0.98f)),
+                ("✦", "暴击率", $"{s.Get(StatType.CritRate) * 100f:F0}%", new Color(0.99f, 0.74f, 0.22f)),
+                ("★", "分数倍率", $"{s.Get(StatType.ScoreMultiplier) * 100f:F0}%", new Color(0.42f, 0.88f, 0.88f)),
+                ("⚡", "移动速度", $"{s.Get(StatType.MoveSpeed):F1}", new Color(0.55f, 0.90f, 0.98f))
             };
 
             float cellW = (area.width - 14f) * 0.5f;
-            float cellH = 38f;
+            float cellH = 42f;
             for (int i = 0; i < topGrid.Length; i++)
             {
                 int colIdx = i % 2;
                 int rowIdx = i / 2;
                 float cx = area.x + colIdx * (cellW + 14f);
                 float cy = area.y + rowIdx * (cellH + 8f);
-                DrawRect(new Rect(cx, cy, cellW, cellH), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                DrawRect(new Rect(cx + 8, cy + 9, 20, 20), topGrid[i].col);
-                GUI.Label(new Rect(cx + 36, cy + 8, cellW - 110, 24), topGrid[i].name, _labelStyle);
-                GUI.Label(new Rect(cx + cellW - 76, cy + 8, 66, 24), topGrid[i].val, _centerStyle);
+                t.DrawPanel(new Rect(cx, cy, cellW, cellH), t.SubCardStyle);
+
+                t.DrawRoundedBadge(new Rect(cx + 8, cy + 7, 28, 28), topGrid[i].col * 0.32f, topGrid[i].col, 7f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx + 8, cy + 7, 28, 28), topGrid[i].glyph, t.BadgeTextStyle, topGrid[i].col, Color.black, 1.1f);
+
+                ProceduralUITheme.DrawShadowText(new Rect(cx + 44, cy + 11, cellW - 134, 22), topGrid[i].name, t.LabelStyle, new Color(0.90f, 0.95f, 1f), Color.black);
+                ProceduralUITheme.DrawOutlinedText(new Rect(cx + cellW - 92, cy + 9, 80, 24), topGrid[i].val, t.NumericRightStyle, topGrid[i].col, new Color(0.03f, 0.04f, 0.08f), 1.3f);
             }
 
-            // Bottom scrollable detailed attribute list
-            float listTop = area.y + 4 * (cellH + 8f) + 6f;
+            float listTop = area.y + 4 * (cellH + 8f) + 8f;
             Rect scrollViewRect = new Rect(area.x, listTop, area.width, area.yMax - listTop);
 
             float armor = s.Get(StatType.Armor);
             float dmgReduction = armor >= 0f ? (1f - 100f / (100f + armor * 5f)) * 100f : -(armor * 2f);
-            var rows = new System.Collections.Generic.List<(string name, string desc, string val, Color col)>
+            var rows = new List<(string glyph, string name, string desc, string val, Color col)>
             {
-                ("护甲", $"主角受到的伤害 {(armor >= 0 ? "-" : "+")}{Mathf.Abs(dmgReduction):F0}%", $"{armor:F0}", new Color(0.65f, 0.72f, 0.82f)),
-                ("近程伤害", "提升近战旅伴固定伤害，并提升主角击飞伤害", $"+{s.Get(StatType.BrigadeMeleeDmg):F0}", new Color(0.95f, 0.55f, 0.30f)),
-                ("远程伤害", "提升远程旅伴固定伤害（包含旅伴、主角）", $"+{s.Get(StatType.BrigadeRangedDmg):F0}", new Color(0.45f, 0.75f, 0.98f)),
-                ("额外伤害", "提升所有伤害的百分比（包含主角、旅伴）", $"{s.Get(StatType.DamagePct) * 100f:F0}%", new Color(0.95f, 0.35f, 0.35f)),
-                ("寻宝", "提高商店出现的遗物与道具品质", $"{s.Get(StatType.Treasure):F0}", new Color(0.95f, 0.80f, 0.25f)),
-                ("幸运", "提高商品品质，并提高掉落心与商店旅伴概率", $"{s.Get(StatType.Luck):F0}", new Color(0.45f, 0.92f, 0.45f)),
-                ("闪避", "上限为 60%，即免疫本次受到的伤害", $"{s.Get(StatType.DodgeRate) * 100f:F0}%", new Color(0.55f, 0.85f, 0.95f)),
-                ("攻击速度", "降低主角与旅伴的攻击冷却间隔", $"{(s.Get(StatType.AttackSpeed) + s.Get(StatType.BrigadeAttackSpeed)) * 100f:F0}%", new Color(0.95f, 0.65f, 0.25f)),
-                ("工资", "每波结束获得等于工资数值的金币", $"{s.Get(StatType.Harvesting):F0}", new Color(0.98f, 0.82f, 0.20f))
+                ("◈", "护甲", $"主角受到的伤害 {(armor >= 0 ? "-" : "+")}{Mathf.Abs(dmgReduction):F0}%", $"{armor:F0}", new Color(0.68f, 0.76f, 0.88f)),
+                ("⚔", "近程伤害", "提升近战旅伴固定伤害，并提升主角击飞伤害", $"+{s.Get(StatType.BrigadeMeleeDmg):F0}", new Color(0.98f, 0.56f, 0.30f)),
+                ("❖", "远程伤害", "提升远程旅伴固定伤害（包含旅伴、主角）", $"+{s.Get(StatType.BrigadeRangedDmg):F0}", new Color(0.45f, 0.78f, 1f)),
+                ("▲", "额外伤害", "提升所有伤害的百分比（包含主角、旅伴）", $"{s.Get(StatType.DamagePct) * 100f:F0}%", new Color(0.98f, 0.38f, 0.38f)),
+                ("♛", "寻宝", "提高商店出现的遗物与道具品质", $"{s.Get(StatType.Treasure):F0}", new Color(0.98f, 0.82f, 0.25f)),
+                ("✿", "幸运", "提高商品品质，并提高掉落心与商店旅伴概率", $"{s.Get(StatType.Luck):F0}", new Color(0.46f, 0.94f, 0.48f)),
+                ("✧", "闪避", "上限为 60%，触发时免疫本次受到的伤害", $"{s.Get(StatType.DodgeRate) * 100f:F0}%", new Color(0.55f, 0.88f, 0.98f)),
+                ("⚡", "攻击速度", "降低主角与旅伴的攻击冷却间隔", $"{(s.Get(StatType.AttackSpeed) + s.Get(StatType.BrigadeAttackSpeed)) * 100f:F0}%", new Color(0.98f, 0.68f, 0.25f)),
+                ("●", "工资", "每波结束获得等于工资数值的金币", $"{s.Get(StatType.Harvesting):F0}", new Color(0.98f, 0.84f, 0.22f))
             };
 
             var customStats = ConfigDatabase.GetOrLoadDefault().CustomStats;
@@ -414,96 +541,116 @@ namespace BizarreBrigade.Gameplay
                 if (!cs.showInPanel) continue;
                 float val = s.GetByKey(cs.id);
                 string formatted = cs.isPercent ? $"{val * 100f:F0}%" : $"{val:F1}";
-                rows.Add((cs.displayName, $"自定义特化属性 ({cs.id})", formatted, new Color(0.75f, 0.55f, 0.98f)));
+                rows.Add(("◆", cs.displayName, $"特化扩展属性 · {cs.id}", formatted, new Color(0.78f, 0.56f, 1f)));
             }
 
-            float rowH = 54f;
+            float rowH = 56f;
             Rect viewContent = new Rect(0, 0, area.width - 20f, rows.Count * (rowH + 6f));
             _detailScroll = GUI.BeginScrollView(scrollViewRect, _detailScroll, viewContent);
             for (int i = 0; i < rows.Count; i++)
             {
                 float ry = i * (rowH + 6f);
-                DrawRect(new Rect(0, ry, viewContent.width, rowH), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                DrawRect(new Rect(10, ry + 11, 24, 24), rows[i].col);
-                GUI.Label(new Rect(44, ry + 6, viewContent.width - 130, 22), rows[i].name, _labelStyle);
-                GUI.Label(new Rect(44, ry + 28, viewContent.width - 130, 20), rows[i].desc, _smallStyle);
-                GUI.Label(new Rect(viewContent.width - 80, ry + 14, 70, 26), rows[i].val, _centerStyle);
+                t.DrawPanel(new Rect(0, ry, viewContent.width, rowH), t.SubCardStyle);
+                t.DrawRoundedBadge(new Rect(10, ry + 13, 30, 30), rows[i].col * 0.28f, rows[i].col, 7f);
+                ProceduralUITheme.DrawOutlinedText(new Rect(10, ry + 13, 30, 30), rows[i].glyph, t.BadgeTextStyle, rows[i].col, Color.black, 1.1f);
+
+                ProceduralUITheme.DrawShadowText(new Rect(50, ry + 7, viewContent.width - 140, 22), rows[i].name, t.LabelStyle, new Color(0.95f, 0.97f, 1f), Color.black);
+                ProceduralUITheme.DrawShadowText(new Rect(50, ry + 30, viewContent.width - 140, 20), rows[i].desc, t.MutedSmallStyle, new Color(0.64f, 0.73f, 0.86f), new Color(0f, 0f, 0f, 0.6f));
+                ProceduralUITheme.DrawOutlinedText(new Rect(viewContent.width - 94, ry + 15, 80, 26), rows[i].val, t.NumericRightStyle, rows[i].col, Color.black, 1.3f);
             }
             GUI.EndScrollView();
         }
 
-        private void DrawCompanionsTab(Rect area)
+        private void DrawCompanionsTab(ProceduralUITheme t, Rect area)
         {
             if (_companions == null || _player == null) return;
-            Rect viewContent = new Rect(0, 0, area.width - 20f, 520f);
+            float contentH = Mathf.Max(area.height, 260f + _companions.Companions.Count * 74f + _companions.ActiveSynergies.Count * 24f);
+            Rect viewContent = new Rect(0, 0, area.width - 20f, contentH);
             _detailScroll = GUI.BeginScrollView(area, _detailScroll, viewContent);
 
             float y = 0f;
-            // Section 1: Synergies with progress (e.g. 2/3, 1/2)
+            ProceduralUITheme.DrawOutlinedText(new Rect(0, y, viewContent.width, 24), "激活羁绊", t.SubTitleStyle, new Color(0.65f, 0.90f, 1f), Color.black, 1.2f);
+            y += 28f;
+
             string synText = BuildDetailedSynergyText();
-            float synBoxH = Mathf.Max(64f, 24f + (_companions.ActiveSynergies.Count * 22f));
-            GUI.Label(new Rect(0, y, viewContent.width, 24), "羁绊", _labelStyle);
-            y += 28f;
-            DrawRect(new Rect(0, y, viewContent.width, synBoxH), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-            GUI.Label(new Rect(14, y + 10, viewContent.width - 28, synBoxH - 16f), synText, _smallStyle);
-            y += synBoxH + 12f;
+            float synBoxH = Mathf.Max(60f, 24f + (_companions.ActiveSynergies.Count * 22f));
+            t.DrawPanel(new Rect(0, y, viewContent.width, synBoxH), t.SubCardStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(14, y + 10, viewContent.width - 28, synBoxH - 16f), synText, t.SmallStyle, new Color(0.88f, 0.94f, 1f), Color.black);
+            y += synBoxH + 14f;
 
-            // Section 2: Protagonist
-            GUI.Label(new Rect(0, y, viewContent.width, 24), "主角", _labelStyle);
+            ProceduralUITheme.DrawOutlinedText(new Rect(0, y, viewContent.width, 24), "当前挥梦者", t.SubTitleStyle, new Color(0.65f, 0.90f, 1f), Color.black, 1.2f);
             y += 28f;
-            DrawRect(new Rect(0, y, viewContent.width, 82f), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-            DrawRect(new Rect(14, y + 17, 46, 46), new Color(0.35f, 0.85f, 0.45f));
-            GUI.Label(new Rect(74, y + 10, viewContent.width - 90, 64f), GetProtagonistSummary(), _smallStyle);
-            y += 94f;
+            t.DrawPanel(new Rect(0, y, viewContent.width, 82f), t.SubCardStyle);
 
-            // Section 3: Recruited Companions
-            GUI.Label(new Rect(0, y, viewContent.width, 24), $"旅伴 ({_companions.Companions.Count} / {_player.Stats.GetInt(StatType.MaxCompanions)})", _labelStyle);
+            PixelSpriteKind heroKind = _player.CharacterConfig != null
+                ? ProceduralUITheme.ParseCharacterSpriteKind(_player.CharacterConfig.spriteKind)
+                : (_player.SelectedCharacter == CharacterId.DaiDai ? PixelSpriteKind.HeroDaiDai :
+                   _player.SelectedCharacter == CharacterId.CardKing ? PixelSpriteKind.HeroCardKing : PixelSpriteKind.Hero);
+            Texture2D heroTex = RuntimeSpriteFactory.GetPixelSprite(heroKind)?.texture;
+            t.DrawFramedSpriteBadge(new Rect(14, y + 13, 56, 56), heroTex, new Color(0.36f, 0.88f, 1f));
+            ProceduralUITheme.DrawShadowText(new Rect(82, y + 12, viewContent.width - 96, 62f), GetProtagonistSummary(), t.SmallStyle, Color.white, Color.black);
+            y += 96f;
+
+            ProceduralUITheme.DrawOutlinedText(
+                new Rect(0, y, viewContent.width, 24),
+                $"已招募旅伴 ({_companions.Companions.Count} / {_player.Stats.GetInt(StatType.MaxCompanions)})",
+                t.SubTitleStyle,
+                new Color(0.65f, 0.90f, 1f),
+                Color.black,
+                1.2f);
             y += 28f;
 
             if (_companions.Companions.Count == 0)
             {
-                DrawRect(new Rect(0, y, viewContent.width, 54f), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                GUI.Label(new Rect(14, y + 16, viewContent.width - 28, 24f), "暂未招募旅伴（波次结束可在商店木箱购买）", _smallStyle);
+                t.DrawPanel(new Rect(0, y, viewContent.width, 58f), t.SubCardStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(14, y + 18, viewContent.width - 28, 24f), "暂未招募旅伴（波次结束可在商店货箱购买）", t.MutedSmallStyle, new Color(0.68f, 0.78f, 0.90f), Color.black);
             }
             else
             {
                 for (int i = 0; i < _companions.Companions.Count; i++)
                 {
                     var c = _companions.Companions[i].Config;
-                    DrawRect(new Rect(0, y, viewContent.width, 62f), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                    DrawRect(new Rect(14, y + 13, 36, 36), c.ThemeColor);
-                    GUI.Label(new Rect(62, y + 8, viewContent.width - 80, 22f), c.DisplayName, _labelStyle);
-                    GUI.Label(new Rect(62, y + 30, viewContent.width - 80, 24f), c.Description.Replace('\n', ' '), _smallStyle);
-                    y += 68f;
+                    t.DrawPanel(new Rect(0, y, viewContent.width, 66f), t.SubCardStyle);
+                    Texture2D compTex = RuntimeSpriteFactory.GetPixelSprite(c.SpriteKind)?.texture;
+                    t.DrawFramedSpriteBadge(new Rect(12, y + 11, 44, 44), compTex, c.ThemeColor);
+                    ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 90, 22f), c.DisplayName, t.LabelStyle, c.ThemeColor, Color.black, 1.1f);
+                    ProceduralUITheme.DrawShadowText(new Rect(68, y + 33, viewContent.width - 90, 24f), c.Description.Replace('\n', ' '), t.MutedSmallStyle, new Color(0.78f, 0.86f, 0.96f), Color.black);
+                    y += 72f;
                 }
             }
             GUI.EndScrollView();
         }
 
-        private void DrawRelicsTab(Rect area)
+        private void DrawRelicsTab(ProceduralUITheme t, Rect area)
         {
             if (_companions == null) return;
             var items = _companions.PurchasedItemCounts;
 
             if (items.Count == 0)
             {
-                DrawRect(new Rect(area.x, area.y, area.width, 80f), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                GUI.Label(new Rect(area.x + 20, area.y + 26, area.width - 40, 28f), "本局暂未获得遗物道具", _centerStyle);
+                t.DrawPanel(new Rect(area.x, area.y, area.width, 84f), t.SubCardStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(area.x + 20, area.y + 28, area.width - 40, 28f), "本局暂未获得遗物道具", t.CenterStyle, new Color(0.68f, 0.78f, 0.90f), Color.black);
                 return;
             }
 
-            Rect viewContent = new Rect(0, 0, area.width - 20f, items.Count * 70f);
+            Rect viewContent = new Rect(0, 0, area.width - 20f, items.Count * 74f);
             _detailScroll = GUI.BeginScrollView(area, _detailScroll, viewContent);
             float y = 0f;
             foreach (var kvp in items)
             {
                 var entry = _companions.GetCatalogEntry(kvp.Key);
                 if (entry == null) continue;
-                DrawRect(new Rect(0, y, viewContent.width, 62f), new Color(0.06f, 0.09f, 0.14f, 0.95f));
-                DrawRect(new Rect(14, y + 13, 36, 36), entry.ThemeColor);
-                GUI.Label(new Rect(62, y + 8, viewContent.width - 140, 22f), $"{entry.DisplayName}   x{kvp.Value}", _labelStyle);
-                GUI.Label(new Rect(62, y + 30, viewContent.width - 80, 24f), entry.Description.Replace('\n', ' '), _smallStyle);
-                y += 68f;
+                t.DrawPanel(new Rect(0, y, viewContent.width, 66f), t.SubCardStyle);
+
+                Texture2D itemTex = RuntimeSpriteFactory.GetPixelSprite(entry.SpriteKind)?.texture;
+                t.DrawFramedSpriteBadge(new Rect(12, y + 11, 44, 44), itemTex, entry.ThemeColor);
+
+                ProceduralUITheme.DrawOutlinedText(new Rect(68, y + 9, viewContent.width - 160, 22f), entry.DisplayName, t.LabelStyle, entry.ThemeColor, Color.black, 1.1f);
+                ProceduralUITheme.DrawShadowText(new Rect(68, y + 33, viewContent.width - 150, 24f), entry.Description.Replace('\n', ' '), t.MutedSmallStyle, new Color(0.78f, 0.86f, 0.96f), Color.black);
+
+                t.DrawPanel(new Rect(viewContent.width - 74, y + 18, 60, 28), t.PillGoldStyle);
+                ProceduralUITheme.DrawOutlinedText(new Rect(viewContent.width - 74, y + 18, 60, 28), $"x{kvp.Value}", t.NumericCenterStyle, new Color(1f, 0.92f, 0.55f), Color.black, 1.2f);
+                y += 72f;
             }
             GUI.EndScrollView();
         }
@@ -539,7 +686,7 @@ namespace BizarreBrigade.Gameplay
             if (_player == null) return "";
             if (_player.CharacterConfig != null)
             {
-                return $"{_player.CharacterConfig.displayName}：{_player.CharacterConfig.subtitle}";
+                return $"{_player.CharacterConfig.displayName}\n{_player.CharacterConfig.subtitle}";
             }
             return _player.SelectedCharacter switch
             {
@@ -549,41 +696,61 @@ namespace BizarreBrigade.Gameplay
             };
         }
 
-        private void DrawEndOverlay(float vw, float vh, bool victory)
+        private void DrawEndOverlay(ProceduralUITheme t, float vw, float vh, bool victory)
         {
-            DrawRect(new Rect(0, 0, vw, vh), new Color(0f, 0f, 0f, 0.75f));
-            float w = 440f, h = 260f;
-            Rect box = new Rect((vw - w) * 0.5f, (vh - h) * 0.5f, w, h);
-            DrawRect(box, new Color(0.11f, 0.13f, 0.18f, 0.98f));
+            Color prev = GUI.color;
+            GUI.color = new Color(0.01f, 0.02f, 0.05f, 0.80f);
+            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
+            GUI.color = prev;
 
-            GUI.Label(new Rect(box.x + 20, box.y + 24, w - 40, 36),
-                victory ? "VICTORY! 通关全部波次" : "DEFEAT! 挑战失败", _titleStyle);
-            GUI.Label(new Rect(box.x + 20, box.y + 74, w - 40, 88),
-                $"本次成绩: {_gm.Score}\n最好成绩: {_gm.SaveData?.bestScore ?? _gm.Score}\n到达波次: {_gm.StateMachine.CurrentWave} / {_gm.StateMachine.MaxWaves}\n招募旅伴: {_companions?.Companions.Count ?? 0}",
-                _centerStyle);
+            float w = 460f, h = 290f;
+            float bx = (vw - w) * 0.5f, by = (vh - h) * 0.5f;
+            t.DrawPanel(new Rect(bx, by, w, h), t.ModalStyle);
 
-            if (GUI.Button(new Rect(box.x + 110, box.y + 178, w - 220, 46), "重新开始 (Restart)", _buttonStyle))
+            Color titleCol = victory ? new Color(1f, 0.88f, 0.34f) : new Color(1f, 0.42f, 0.44f);
+            ProceduralUITheme.DrawOutlinedText(
+                new Rect(bx + 20, by + 22, w - 40, 36),
+                victory ? "VICTORY · 通关全部波次" : "DEFEAT · 挑战失败",
+                t.TitleStyle,
+                titleCol,
+                Color.black,
+                1.8f);
+
+            t.DrawPanel(new Rect(bx + 32, by + 70, w - 64, 126), t.SubCardStyle);
+            string summary =
+                $"本次得分：{_gm.Score:N0}\n" +
+                $"历史最佳：{_gm.SaveData?.bestScore ?? _gm.Score:N0}\n" +
+                $"到达波次：{_gm.StateMachine.CurrentWave} / {_gm.StateMachine.MaxWaves}\n" +
+                $"招募旅伴：{_companions?.Companions.Count ?? 0}";
+            ProceduralUITheme.DrawShadowText(new Rect(bx + 44, by + 82, w - 88, 104), summary, t.CenterStyle, new Color(0.92f, 0.96f, 1f), Color.black);
+
+            if (GUI.Button(new Rect(bx + 115, by + 214, w - 230, 48), "重新开始 (Restart)", t.PrimaryButtonStyle))
             {
                 Time.timeScale = 1f;
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
             }
         }
 
-        private void DrawCharacterSelect(float vw, float vh)
+        private void DrawCharacterSelect(ProceduralUITheme t, float vw, float vh)
         {
-            DrawRect(new Rect(0, 0, vw, vh), new Color(0.05f, 0.06f, 0.09f, 0.88f));
-            float w = Mathf.Min(800f, vw - 40f);
-            float h = Mathf.Min(480f, vh - 40f);
+            Color prev = GUI.color;
+            GUI.color = new Color(0.02f, 0.03f, 0.06f, 0.86f);
+            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
+            GUI.color = prev;
+
+            float w = Mathf.Min(840f, vw - 40f);
+            float h = Mathf.Min(520f, vh - 40f);
             float x = (vw - w) * 0.5f;
             float y = (vh - h) * 0.5f;
 
-            DrawRect(new Rect(x, y, w, h), new Color(0.11f, 0.13f, 0.18f, 0.98f));
-            GUI.Label(new Rect(x + 20, y + 18, w - 40, 32), "选择挥梦者（Character Select）", _titleStyle);
+            t.DrawPanel(new Rect(x, y, w, h), t.ModalStyle);
+            ProceduralUITheme.DrawOutlinedText(new Rect(x + 20, y + 18, w - 40, 32), "选择挥梦者  ·  CHARACTER SELECT", t.TitleStyle, new Color(0.88f, 0.96f, 1f), Color.black, 1.8f);
+            t.DrawHorizontalDivider(new Rect(x + 28, y + 56, w - 56, 1.5f), new Color(0.32f, 0.58f, 0.88f, 0.5f));
 
             var chars = ConfigDatabase.GetOrLoadDefault().Characters;
             if (chars.Count == 0)
             {
-                if (GUI.Button(new Rect(x + w * 0.5f - 130, y + h - 72, 260, 48), "开始游戏 [J / Enter]", _buttonStyle))
+                if (GUI.Button(new Rect(x + w * 0.5f - 140, y + h - 76, 280, 50), "开始战斗 [J / Enter]", t.PrimaryButtonStyle))
                 {
                     _gm.StartRun(_selectedCharId);
                 }
@@ -592,21 +759,32 @@ namespace BizarreBrigade.Gameplay
 
             CharacterConfigDto current = chars[0];
             int cols = Mathf.Min(4, Mathf.Max(1, chars.Count));
-            float gap = 10f;
-            float btnW = (w - 56f - gap * (cols - 1)) / cols;
+            float gap = 12f;
+            float cardW = (w - 56f - gap * (cols - 1)) / cols;
+            float cardH = 68f;
             for (int i = 0; i < chars.Count; i++)
             {
                 var ch = chars[i];
                 int colIdx = i % cols;
                 int rowIdx = i / cols;
-                float bx = x + 28f + colIdx * (btnW + gap);
-                float by = y + 62f + rowIdx * 64f;
-                bool selected = string.Equals(_selectedCharId, ch.id, System.StringComparison.OrdinalIgnoreCase);
+                float bx = x + 28f + colIdx * (cardW + gap);
+                float by = y + 70f + rowIdx * (cardH + 10f);
+                bool selected = string.Equals(_selectedCharId, ch.id, StringComparison.OrdinalIgnoreCase);
                 if (selected) current = ch;
 
-                if (!ColorUtility.TryParseHtmlString(ch.colorHex, out Color col)) col = new Color(0.35f, 0.80f, 0.45f);
-                DrawRect(new Rect(bx, by, btnW, 56), selected ? col : new Color(0.18f, 0.20f, 0.26f, 1f));
-                if (GUI.Button(new Rect(bx + 4, by + 4, btnW - 8, 48), ch.displayName, _smallStyle))
+                if (!ColorUtility.TryParseHtmlString(ch.colorHex, out Color col)) col = new Color(0.35f, 0.85f, 1f);
+                t.DrawPanel(new Rect(bx, by, cardW, cardH), selected ? t.SelectedCardStyle : t.SubCardStyle);
+
+                Texture2D chTex = RuntimeSpriteFactory.GetPixelSprite(ProceduralUITheme.ParseCharacterSpriteKind(ch.spriteKind))?.texture;
+                t.DrawFramedSpriteBadge(new Rect(bx + 10, by + 13, 42, 42), chTex, selected ? col : col * 0.65f);
+                ProceduralUITheme.DrawShadowText(
+                    new Rect(bx + 58, by + 12, cardW - 66, 44),
+                    ch.displayName,
+                    t.SmallStyle,
+                    selected ? Color.white : new Color(0.78f, 0.86f, 0.96f),
+                    Color.black);
+
+                if (GUI.Button(new Rect(bx, by, cardW, cardH), GUIContent.none, GUIStyle.none))
                 {
                     _selectedCharId = ch.id;
                     current = ch;
@@ -614,31 +792,51 @@ namespace BizarreBrigade.Gameplay
             }
 
             int rowCount = Mathf.CeilToInt((float)chars.Count / cols);
-            float detailY = y + 72f + rowCount * 64f;
-            float detailH = Mathf.Max(100f, y + h - 86f - detailY);
-            DrawRect(new Rect(x + 28, detailY, w - 56, detailH), new Color(0.08f, 0.09f, 0.13f, 0.95f));
+            float detailY = y + 78f + rowCount * (cardH + 10f);
+            float detailH = Mathf.Max(140f, y + h - 88f - detailY);
+            t.DrawPanel(new Rect(x + 28, detailY, w - 56, detailH), t.SubCardStyle);
 
-            string modSummary = current.modules != null && current.modules.Length > 0
-                ? $"\n挂载积木模块: {string.Join(" · ", System.Array.ConvertAll(current.modules, m => Modules.AbilityModuleRegistry.GetMetadata(m.moduleId)?.DisplayName ?? m.moduleId))}"
-                : "";
-            GUI.Label(new Rect(x + 48, detailY + 14, w - 96, detailH - 24f), $"{current.displayName}\n\n{current.subtitle}{modSummary}", _labelStyle);
+            if (!ColorUtility.TryParseHtmlString(current.colorHex, out Color curTheme)) curTheme = new Color(0.35f, 0.85f, 1f);
+            Texture2D curTex = RuntimeSpriteFactory.GetPixelSprite(ProceduralUITheme.ParseCharacterSpriteKind(current.spriteKind))?.texture;
+            float portraitSize = Mathf.Min(98f, detailH - 28f);
+            t.DrawFramedSpriteBadge(new Rect(x + 48, detailY + (detailH - portraitSize) * 0.5f, portraitSize, portraitSize), curTex, curTheme, new Color(0.06f, 0.09f, 0.14f, 0.98f));
 
-            if (GUI.Button(new Rect(x + w * 0.5f - 130, y + h - 72, 260, 48), "开始游戏 [J / Enter]", _buttonStyle))
+            float textX = x + 64f + portraitSize;
+            float textW = w - 92f - portraitSize;
+            ProceduralUITheme.DrawOutlinedText(new Rect(textX, detailY + 16, textW, 28), current.displayName, t.SubTitleStyle, curTheme, Color.black, 1.5f);
+            ProceduralUITheme.DrawShadowText(new Rect(textX, detailY + 48, textW, 46), current.subtitle, t.LabelStyle, new Color(0.90f, 0.95f, 1f), Color.black);
+
+            if (current.modules != null && current.modules.Length > 0)
+            {
+                float pillX = textX;
+                float pillY = detailY + detailH - 40f;
+                for (int i = 0; i < current.modules.Length; i++)
+                {
+                    string modName = Modules.AbilityModuleRegistry.GetMetadata(current.modules[i].moduleId)?.DisplayName ?? current.modules[i].moduleId;
+                    float pw = Mathf.Max(90f, modName.Length * 11f + 18f);
+                    if (pillX + pw > textX + textW) break;
+                    t.DrawPanel(new Rect(pillX, pillY, pw, 24), t.PillPurpleStyle);
+                    ProceduralUITheme.DrawShadowText(new Rect(pillX, pillY, pw, 24), modName, t.BadgeTextStyle, new Color(0.92f, 0.86f, 1f), Color.black);
+                    pillX += pw + 8f;
+                }
+            }
+
+            if (GUI.Button(new Rect(x + w * 0.5f - 145, y + h - 72, 290, 50), "出发！开始战斗 [J / Enter]", t.PrimaryButtonStyle))
             {
                 _gm.StartRun(_selectedCharId);
             }
         }
 
-        private void DrawSynergyPills(float startX, float startY)
+        private void DrawSynergyPills(ProceduralUITheme t, float startX, float startY)
         {
             if (_companions == null || _companions.ActiveSynergies.Count == 0)
             {
-                GUI.Label(new Rect(startX, startY, 236, 24), "羁绊: 暂无 (买旅伴激活)", _smallStyle);
+                ProceduralUITheme.DrawShadowText(new Rect(startX, startY + 6, 248, 24), "羁绊：暂无（商店招募旅伴激活）", t.MutedSmallStyle, new Color(0.64f, 0.74f, 0.88f), Color.black);
                 return;
             }
 
             int idx = 0;
-            const float pillW = 76f;
+            const float pillW = 80f;
             const float pillH = 26f;
             foreach (var kvp in _companions.ActiveSynergies)
             {
@@ -649,23 +847,16 @@ namespace BizarreBrigade.Gameplay
                 float py = startY + row * (pillH + 4f);
 
                 var st = kvp.Value;
-                Color bg = st.ActiveTier > 0
-                    ? new Color(0.20f, 0.56f, 0.34f, 0.95f)
-                    : new Color(0.18f, 0.21f, 0.28f, 0.95f);
-
-                DrawRect(new Rect(px, py, pillW, pillH), bg);
+                t.DrawPanel(new Rect(px, py, pillW, pillH), st.ActiveTier > 0 ? t.PillActiveStyle : t.PillDarkStyle);
                 string label = $"{SynergyCalculator.GetTagDisplayName(kvp.Key)} {st.Count}/{st.NextThreshold}";
-                GUI.Label(new Rect(px + 2, py + 2, pillW - 4, pillH - 4), label, _smallStyle);
+                ProceduralUITheme.DrawShadowText(
+                    new Rect(px + 2, py + 2, pillW - 4, pillH - 4),
+                    label,
+                    t.BadgeTextStyle,
+                    st.ActiveTier > 0 ? new Color(0.84f, 1f, 0.88f) : new Color(0.80f, 0.86f, 0.95f),
+                    Color.black);
                 idx++;
             }
-        }
-
-        private void DrawRect(Rect rect, Color col)
-        {
-            Color prev = GUI.color;
-            GUI.color = col;
-            GUI.DrawTexture(rect, _solidTex);
-            GUI.color = prev;
         }
     }
 }
