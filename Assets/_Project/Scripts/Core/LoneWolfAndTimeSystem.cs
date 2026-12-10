@@ -101,6 +101,13 @@ namespace BizarreBrigade.Core
             return true;
         }
 
+        public void EndBulletTime()
+        {
+            BulletTimeRemaining = 0f;
+            BulletTimeCooldownRemaining = Mathf.Min(BulletTimeCooldownRemaining, 0.45f);
+            RecomputeScale();
+        }
+
         public void TriggerHitstop(float duration = 0.06f)
         {
             HitstopRemaining = Mathf.Max(HitstopRemaining, Mathf.Clamp(duration, 0f, 0.25f));
@@ -112,6 +119,12 @@ namespace BizarreBrigade.Core
             ParrySlowRemaining = Mathf.Max(ParrySlowRemaining, Mathf.Clamp(duration, 0.05f, 1.5f));
             _parryEnemyScale = Mathf.Clamp(enemyScale, 0.05f, 1.0f);
             _parryPlayerScale = Mathf.Clamp(playerScale, 0.25f, 1.0f);
+            RecomputeScale();
+        }
+
+        public void EndParrySlow()
+        {
+            ParrySlowRemaining = 0f;
             RecomputeScale();
         }
 

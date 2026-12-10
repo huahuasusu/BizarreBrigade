@@ -20,10 +20,13 @@ namespace BizarreBrigade.Gameplay
         private Vector2 _dirKick;
         private float _shakeTimer;
         private float _shakeIntensity;
+        private Vector3 _focusWorldPos;
+        private float _focusTimer;
+        private float _focusDuration;
 
         public void SetTarget(Transform t) => target = t;
 
-        public void TriggerShake(float intensity = 0.22f, float duration = 0.16f)
+        public void TriggerShake(float intensity = 0.10f, float duration = 0.10f)
         {
             _shakeIntensity = Mathf.Max(_shakeIntensity, intensity);
             _shakeTimer = Mathf.Max(_shakeTimer, duration);
@@ -34,6 +37,14 @@ namespace BizarreBrigade.Gameplay
             _zoomOffset = zoomDelta;
             _zoomDuration = Mathf.Max(0.08f, duration);
             _zoomTimer = _zoomDuration;
+        }
+
+        public void TriggerFocusCloseUp(Vector3 focusWorldPos, float zoomDelta = -1.40f, float duration = 0.55f)
+        {
+            _focusWorldPos = focusWorldPos;
+            _focusDuration = Mathf.Max(0.12f, duration);
+            _focusTimer = _focusDuration;
+            TriggerPunchZoom(zoomDelta, duration);
         }
 
         public void TriggerDirectionKick(Vector2 dir, float strength = 0.42f)
@@ -60,7 +71,7 @@ namespace BizarreBrigade.Gameplay
                 {
                     _zoomTimer -= udt;
                     float ratio = Mathf.Clamp01(_zoomTimer / _zoomDuration);
-                    _cam.orthographicSize = Mathf.Max(3.6f, _baseOrthoSize + _zoomOffset * (ratio * ratio));
+                    _cam.orthographicSize = Mathf.Max(3.4f, _baseOrthoSize + _zoomOffset * (ratio * ratio));
                 }
                 else if (Mathf.Abs(_cam.orthographicSize - _baseOrthoSize) > 0.002f)
                 {
@@ -70,7 +81,15 @@ namespace BizarreBrigade.Gameplay
 
             if (target == null) return;
 
-            Vector3 desired = new Vector3(target.position.x, target.position.y, -10f);
+            Vector3 followCenter = target.position;
+            if (_focusTimer > 0f)
+            {
+                _focusTimer -= udt;
+                float fRatio = Mathf.Clamp01(_focusTimer / _focusDuration);
+                followCenter = Vector3.Lerp(target.position, _focusWorldPos, 0.52f * fRatio);
+            }
+
+            Vector3 desired = new Vector3(followCenter.x, followCenter.y, -10f);
             if (_cam != null && _cam.orthographic)
             {
                 float halfH = _cam.orthographicSize;

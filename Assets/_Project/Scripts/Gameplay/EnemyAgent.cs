@@ -58,6 +58,7 @@ namespace BizarreBrigade.Gameplay
         private float _glowPhase;
         private Vector3 _baseScale = Vector3.one;
         public Vector3 BaseScale => _baseScale;
+        public Vector3 KnockbackVelocity { get; set; }
 
         public float EffectiveMoveSpeed => _slowTimer > 0f ? MoveSpeed * 0.5f : MoveSpeed;
 
@@ -142,6 +143,7 @@ namespace BizarreBrigade.Gameplay
             LockedActionDir = Vector3.right;
             FacingDirection = Vector3.left;
             DidExplode = false;
+            KnockbackVelocity = Vector3.zero;
 
             float finalScale = (isBoss ? 1.9f : scale) * Profile.SizeMultiplier * microScale;
             _baseScale = Vector3.one * finalScale;
@@ -287,6 +289,28 @@ namespace BizarreBrigade.Gameplay
                 FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "失衡!", new Color(1f, 0.76f, 0.20f), isBig: true);
             }
             return stunnedNow;
+        }
+
+        public void BeginParryStagger(float lockDuration = 1.45f)
+        {
+            if (IsDead || IsFriendlyKind) return;
+            TelegraphTimer = 0f;
+            ActionTimer = 0f;
+            WarningKind = TelegraphWarningKind.None;
+            RecoverTimer = Mathf.Max(RecoverTimer, lockDuration);
+            HideTelegraph();
+            _flashTimer = 0.12f;
+            SetFlash(1f);
+        }
+
+        public void ApplyKnockback(Vector3 impulse)
+        {
+            if (IsDead || IsFriendlyKind || IsTrainingDummy) return;
+            float resistance = IsBoss ? 0.58f : (Archetype == EnemyArchetype.ShieldElite ? 0.72f : 1.0f);
+            KnockbackVelocity += impulse * resistance;
+            _flashTimer = Mathf.Max(_flashTimer, 0.10f);
+            SetFlash(1f);
+            transform.localScale = new Vector3(_baseScale.x * 1.26f, _baseScale.y * 0.76f, 1f);
         }
 
         public bool InterruptFromParry(float dazeAmount)

@@ -38,8 +38,10 @@ namespace BizarreBrigade.Gameplay
         public float DodgeCooldownRemaining => _dodgeCooldownTimer;
         public float ParryCooldownRemaining => _parryCooldownTimer;
         public bool IsDodgeWindowActive => _dodgeActiveTimer > 0f;
+        public bool IsInvincible => _invincibleTimer > 0f;
         public bool IsParryWindowActive => _parryActiveTimer > 0f;
         public bool HasCounterShotReady => _dodgeCounterTimer > 0f;
+        public float DodgeCounterTimeRemaining => _dodgeCounterTimer;
         public bool IsExtremeDodgeCounterReady => _dodgeCounterTimer > 0f && _extremeDodgeCounter;
         public ActionCombatClock CombatClock { get; set; }
         public LoneWolfSummary CurrentLoneWolfBonus { get; private set; }
@@ -51,8 +53,17 @@ namespace BizarreBrigade.Gameplay
         public event Action OnPlayerDied;
         public event Action<Vector3, Vector2, float> OnBumpSwing;
         public event Action<EnemyAgent> OnParrySuccess;
+        public event Action<EnemyAgent, Vector3> OnParryAssistImpact;
         public event Action<Vector3> OnExtremeEvasionTriggered;
         public event Action<Color, float> OnScreenFlashRequested;
+
+        private enum ParrySeqStage { None, DashToCompanion, RamTarget }
+        private ParrySeqStage _parrySeqStage;
+        private EnemyAgent _parrySeqTarget;
+        private Vector3 _parryMeetPoint;
+        private Vector3 _parryPushDir;
+        private float _parrySeqTimer;
+        private float _parryTotalDaze;
 
         private float _invincibleTimer;
         private float _attackTimer;
@@ -314,6 +325,15 @@ namespace BizarreBrigade.Gameplay
             UpdateHPRegen(dt);
             UpdateHurtFeedback(dt);
             UpdateQBounce(dt);
+
+            if (_parrySeqStage != ParrySeqStage.None)
+            {
+                _invincibleTimer = Mathf.Max(_invincibleTimer, 0.25f);
+                UpdateParrySequence(dt);
+                TickBoundModules(dt);
+                return;
+            }
+
             HandleMovement(dt);
             HandleActionInputs();
             TickBoundModules(dt);
@@ -457,13 +477,14 @@ namespace BizarreBrigade.Gameplay
             }
 
             Vector3 cleaveCenter = transform.position + (Vector3)(attackDir * 1.15f);
+            // Early dodge counter cancels Bullet Time so grayscale sweeps smoothly back to color
+            CombatClock?.EndBulletTime();
             VfxManager.Instance?.SpawnDodgeCounterVfx(cleaveCenter, attackDir, extreme);
-            CombatClock?.TriggerHitstop(extreme ? 0.065f : 0.035f);
+            CombatClock?.TriggerHitstop(extreme ? 0.055f : 0.03f);
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(extreme ? -0.78f : -0.45f, 0.22f);
-            _camFollow?.TriggerDirectionKick(attackDir, extreme ? 0.45f : 0.25f);
-            _camFollow?.TriggerShake(extreme ? 0.28f : 0.16f, 0.18f);
-            OnScreenFlashRequested?.Invoke(extreme ? new Color(0.32f, 0.96f, 1f, 0.30f) : new Color(0.75f, 0.96f, 1f, 0.16f), 0.10f);
+            _camFollow?.TriggerPunchZoom(extreme ? -0.74f : -0.45f, 0.22f);
+            _camFollow?.TriggerDirectionKick(attackDir, extreme ? 0.36f : 0.22f);
+            OnScreenFlashRequested?.Invoke(extreme ? new Color(0.32f, 0.96f, 1f, 0.24f) : new Color(0.75f, 0.96f, 1f, 0.14f), 0.09f);
             AudioManager.Instance?.Play(extreme ? SfxKind.ChainFinisher : SfxKind.Crit, 0.62f);
 
             float raw = (extreme ? 28f : 16f) + baseWeaponDamage * (extreme ? 2.6f : 1.6f) * (1f + Stats.Get(StatType.DamagePct));
@@ -482,6 +503,10 @@ namespace BizarreBrigade.Gameplay
                 {
                     e.TakeDamage(res.FinalDamage, transform.position);
                     if (e.Daze.HasDazeBar) _enemyManager.ApplyDaze(e, extreme ? 28f : 16f);
+                    Vector3 knockDir = (e.transform.position - transform.position).sqrMagnitude > 0.01f
+                        ? (e.transform.position - transform.position).normalized
+                        : (Vector3)attackDir;
+                    e.ApplyKnockback(knockDir * (extreme ? 10.5f : 7.0f));
                     FloatingTextManager.Instance?.SpawnText(
                         e.transform.position + Vector3.up * 0.45f,
                         $"{res.FinalDamage}!",
@@ -514,13 +539,10 @@ namespace BizarreBrigade.Gameplay
 
             float cdr = 1f - CurrentLoneWolfBonus.ActionCooldownReduction;
             _dodgeCooldownTimer = 1.10f * Mathf.Clamp(cdr, 0.4f, 1f);
-            _dodgeActiveTimer = 0.25f;
-            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.25f);
+            _dodgeActiveTimer = 0.26f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.26f);
             _lastFeedbackWasDodge = true;
             _hurtFeedbackTimer = Mathf.Max(_hurtFeedbackTimer, 0.20f);
-            _dodgeCounterTimer = 0.65f;
-            _extremeDodgeCounter = false;
-            CombatClock?.StartDodgeMicroSlow(0.28f, 0.45f);
 
             Vector2 moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
             Vector2 dashDir = explicitDir.HasValue && explicitDir.Value.sqrMagnitude > 0.01f
@@ -546,17 +568,17 @@ namespace BizarreBrigade.Gameplay
         private bool TryActivateExtremeEvasion()
         {
             if (_enemyManager == null || CombatClock == null) return false;
-            if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.8f)) return false;
+            if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.9f)) return false;
             float btDuration = 1.45f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
-            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.25f, cooldown: 4.0f)) return false;
+            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.25f, cooldown: 1.45f)) return false;
 
-            _dodgeCounterTimer = 2.20f;
+            // Only successful Extreme Evasion opens the time-limited Dodge Counter window
+            _dodgeCounterTimer = btDuration;
             _extremeDodgeCounter = true;
             VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(-0.72f, 0.30f);
-            _camFollow?.TriggerShake(0.18f, 0.16f);
-            OnScreenFlashRequested?.Invoke(new Color(0.24f, 0.95f, 1f, 0.30f), 0.14f);
+            _camFollow?.TriggerPunchZoom(-0.65f, 0.26f);
+            OnScreenFlashRequested?.Invoke(new Color(0.24f, 0.95f, 1f, 0.24f), 0.12f);
             FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
             AudioManager.Instance?.Play(SfxKind.ExtremeEvasion, 0.65f);
             OnExtremeEvasionTriggered?.Invoke(transform.position);
@@ -583,33 +605,118 @@ namespace BizarreBrigade.Gameplay
 
         private bool TryConsumeActiveParryWindow()
         {
-            if (_enemyManager == null) return false;
+            if (_enemyManager == null || _parrySeqStage != ParrySeqStage.None) return false;
             EnemyAgent parried = _enemyManager.FindNearestYellowParryTarget(transform.position, 3.8f);
             if (parried == null) return false;
 
             float dazeAmount = (parried.IsBoss ? 48f : 65f) * (1f + Stats.GetByKey("daze_efficiency"));
-            _enemyManager.InterruptEnemyFromParry(parried, dazeAmount);
-            CombatClock?.TriggerHitstop(0.09f);
-            CombatClock?.StartParrySlow(duration: 0.45f, enemyScale: 0.18f, playerScale: 0.52f);
+            Vector3 toTarget = parried.transform.position - transform.position;
+            Vector3 pushDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : (Vector3)_facingDir;
 
+            // Phase 1: enter invincibility + interrupt windup + start continuous parry slow-motion + warp nearest companion
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.90f);
+            parried.BeginParryStagger(1.55f);
+            _enemyManager.ApplyDaze(parried, Mathf.Max(4f, dazeAmount * 0.25f));
+
+            CombatClock?.TriggerHitstop(0.035f);
+            CombatClock?.StartParrySlow(duration: 1.00f, enemyScale: 0.12f, playerScale: 0.80f);
+            OnScreenFlashRequested?.Invoke(new Color(1f, 0.92f, 0.45f, 0.24f), 0.08f);
+            AudioManager.Instance?.Play(SfxKind.ParryClash, 0.45f);
+            UpdateFacing(pushDir.x);
+
+            OnParrySuccess?.Invoke(parried);
+
+            _parrySeqStage = ParrySeqStage.DashToCompanion;
+            _parrySeqTarget = parried;
+            _parryPushDir = pushDir;
+            _parryMeetPoint = ArenaBounds.ClampPlayable(transform.position + pushDir * 0.90f);
+            _parrySeqTimer = 0f;
+            _parryTotalDaze = dazeAmount;
+            return true;
+        }
+
+        private void UpdateParrySequence(float dt)
+        {
+            if (_parrySeqTarget == null || _parrySeqTarget.IsDead)
+            {
+                _parrySeqStage = ParrySeqStage.None;
+                CombatClock?.EndParrySlow();
+                return;
+            }
+
+            _parrySeqTimer += dt;
+            Vector3 toTarget = _parrySeqTarget.transform.position - transform.position;
+            Vector3 targetDir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : _parryPushDir;
+
+            if (_parrySeqStage == ParrySeqStage.DashToCompanion)
+            {
+                Vector3 nextPos = Vector3.MoveTowards(transform.position, _parryMeetPoint, 20f * dt);
+                transform.position = ArenaBounds.ClampPlayable(nextPos);
+                _afterimageTimer -= dt;
+                if (_afterimageTimer <= 0f)
+                {
+                    _afterimageTimer = 0.03f;
+                    VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.88f, 0.30f, 0.65f), 0.18f);
+                }
+
+                if ((transform.position - _parryMeetPoint).sqrMagnitude <= 0.09f || _parrySeqTimer >= 0.11f)
+                {
+                    // Strike warped companion and launch both toward the target!
+                    _qBounceTimer = QBounceDuration;
+                    VfxManager.Instance?.SpawnBurst(_parryMeetPoint, new Color(1f, 0.92f, 0.42f), 8);
+                    AudioManager.Instance?.Play(SfxKind.Bump, 0.50f);
+                    OnParryAssistImpact?.Invoke(_parrySeqTarget, targetDir);
+                    _parrySeqStage = ParrySeqStage.RamTarget;
+                    _parrySeqTimer = 0f;
+                }
+                return;
+            }
+
+            // Stage 2: Ram straight toward target until collision
+            Vector3 ramPos = Vector3.MoveTowards(transform.position, _parrySeqTarget.transform.position, 22f * dt);
+            transform.position = ArenaBounds.ClampPlayable(ramPos);
+            _afterimageTimer -= dt;
+            if (_afterimageTimer <= 0f)
+            {
+                _afterimageTimer = 0.03f;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(1f, 0.90f, 0.38f, 0.68f), 0.20f);
+            }
+
+            float clashDist = _parrySeqTarget.Radius + 0.85f;
+            if ((_parrySeqTarget.transform.position - transform.position).sqrMagnitude <= clashDist * clashDist || _parrySeqTimer >= 0.18f)
+            {
+                CompleteParryCollision(targetDir);
+            }
+        }
+
+        private void CompleteParryCollision(Vector3 pushDir)
+        {
+            EnemyAgent parried = _parrySeqTarget;
+            _parrySeqStage = ParrySeqStage.None;
+            _parrySeqTarget = null;
+
+            // Slow-motion finishes right on collision impact!
+            CombatClock?.EndParrySlow();
+            if (parried == null || parried.IsDead) return;
+
+            CombatClock?.TriggerHitstop(0.055f);
             Vector3 clashPos = Vector3.Lerp(transform.position, parried.transform.position, 0.55f);
-            Vector3 pushOut = (parried.transform.position - transform.position);
-            Vector3 pushDir = pushOut.sqrMagnitude > 0.01f ? pushOut.normalized : (Vector3)_facingDir;
-            parried.transform.position = ArenaBounds.ClampPlayable(parried.transform.position + pushDir * (parried.IsBoss ? 0.55f : 1.35f));
+            VfxManager.Instance?.SpawnParryClash(clashPos);
+            OnScreenFlashRequested?.Invoke(new Color(1f, 0.90f, 0.42f, 0.26f), 0.09f);
+            FloatingTextManager.Instance?.SpawnText(clashPos + Vector3.up * 0.85f, "✦ 支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);
+            AudioManager.Instance?.Play(SfxKind.ParryClash, 0.72f);
 
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(-0.92f, 0.26f);
-            _camFollow?.TriggerDirectionKick(pushDir, 0.48f);
-            _camFollow?.TriggerShake(0.32f, 0.22f);
+            _camFollow?.TriggerPunchZoom(-0.82f, 0.24f);
+            _camFollow?.TriggerDirectionKick(pushDir, 0.44f);
+            _camFollow?.TriggerShake(0.11f, 0.10f);
 
-            VfxManager.Instance?.SpawnParryClash(clashPos);
-            OnScreenFlashRequested?.Invoke(new Color(1f, 0.90f, 0.42f, 0.36f), 0.10f);
-            FloatingTextManager.Instance?.SpawnText(clashPos + Vector3.up * 0.85f, "✦ 支援弹反!", new Color(1f, 0.88f, 0.22f), isBig: true);
-            AudioManager.Instance?.Play(SfxKind.ParryClash, 0.65f);
+            // Monster visible reaction: heavy stagger knockback + remaining Daze
+            _enemyManager?.InterruptEnemyFromParry(parried, _parryTotalDaze * 0.75f);
+            parried.ApplyKnockback(pushDir * (parried.IsBoss ? 9.5f : 15.5f));
 
             if (CurrentLoneWolfBonus.IsPureSolo)
             {
-                // Pure Lone-Wolf golden counter cleave + heal with 5s internal cooldown
                 float soloDmg = (18f + baseWeaponDamage * 2.2f) * (1f + Stats.Get(StatType.DamagePct));
                 var res = DamageCalculator.Resolve(new DamageRequest(soloDmg, Stats.Get(StatType.CritRate) + 0.35f, Stats.Get(StatType.CritDamage)));
                 if (!res.WasIgnored)
@@ -623,9 +730,6 @@ namespace BizarreBrigade.Gameplay
                     Heal(1);
                 }
             }
-
-            OnParrySuccess?.Invoke(parried);
-            return true;
         }
 
         public void ExecuteSoloChainSkill(int optionIndex, EnemyAgent target)
@@ -636,9 +740,9 @@ namespace BizarreBrigade.Gameplay
             var res = DamageCalculator.Resolve(new DamageRequest(dmg, Mathf.Max(0.45f, Stats.Get(StatType.CritRate)), Stats.Get(StatType.CritDamage)));
 
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerPunchZoom(-1.05f, 0.34f);
-            _camFollow?.TriggerShake(0.36f, 0.28f);
-            OnScreenFlashRequested?.Invoke(new Color(1f, 0.86f, 0.32f, 0.32f), 0.14f);
+            _camFollow?.TriggerFocusCloseUp(center, -1.40f, 0.54f);
+            _camFollow?.TriggerShake(0.10f, 0.10f);
+            OnScreenFlashRequested?.Invoke(new Color(1f, 0.86f, 0.32f, 0.24f), 0.12f);
 
             if (optionIndex == 0)
             {
@@ -949,7 +1053,7 @@ namespace BizarreBrigade.Gameplay
             SetFlash(1f);
             transform.localScale = new Vector3(1.28f, 0.78f, 1f);
             if (_camFollow == null && Camera.main != null) _camFollow = Camera.main.GetComponent<CameraFollow2D>();
-            _camFollow?.TriggerShake(0.24f, 0.16f);
+            _camFollow?.TriggerShake(0.08f, 0.09f);
             AudioManager.Instance?.Play(SfxKind.PlayerHurt, 0.45f);
 
             OnHPChanged?.Invoke(CurrentHP, Stats.GetInt(StatType.MaxHP));

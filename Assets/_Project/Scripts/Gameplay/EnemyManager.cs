@@ -411,6 +411,13 @@ namespace BizarreBrigade.Gameplay
                     continue;
                 }
 
+                if (enemy.KnockbackVelocity.sqrMagnitude > 0.01f)
+                {
+                    enemy.transform.position = ArenaBounds.ClampPlayable(enemy.transform.position + enemy.KnockbackVelocity * dt);
+                    enemy.KnockbackVelocity *= Mathf.Exp(-9.5f * dt);
+                    if (enemy.KnockbackVelocity.sqrMagnitude < 0.04f) enemy.KnockbackVelocity = Vector3.zero;
+                }
+
                 if (enemy.Daze.IsStunned)
                 {
                     enemy.Daze.Tick(dt);
@@ -450,7 +457,7 @@ namespace BizarreBrigade.Gameplay
                 if (enemy.IsDead) continue;
 
                 float hitR = enemy.Radius + 0.4f;
-                if ((playerPos - enemy.transform.position).sqrMagnitude <= hitR * hitR)
+                if (enemy.RecoverTimer <= 0f && enemy.KnockbackVelocity.sqrMagnitude < 1.5f && (playerPos - enemy.transform.position).sqrMagnitude <= hitR * hitR)
                 {
                     _player.ReceiveDamage(enemy.ContactDamage);
                 }

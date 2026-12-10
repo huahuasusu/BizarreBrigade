@@ -89,6 +89,8 @@ namespace BizarreBrigade.Gameplay
         public Vector3 Velocity { get; set; }
         public Vector3 SmoothVelocity { get; set; }
         public float BumpActiveTimer { get; set; }
+        public float ParryStagingTimer { get; set; }
+        public Vector3 ParryLaunchVelocity { get; set; }
         public float LaunchEffectTimer { get; set; }
         public float LaunchAngleDeg { get; set; }
         public Vector3 WorldWanderTarget { get; set; }
@@ -193,12 +195,14 @@ namespace BizarreBrigade.Gameplay
             {
                 _player.OnBumpSwing -= HandlePlayerBumpSwing;
                 _player.OnParrySuccess -= HandlePlayerParrySuccess;
+                _player.OnParryAssistImpact -= HandlePlayerParryAssistImpact;
             }
             _player = player;
             if (_player != null)
             {
                 _player.OnBumpSwing += HandlePlayerBumpSwing;
                 _player.OnParrySuccess += HandlePlayerParrySuccess;
+                _player.OnParryAssistImpact += HandlePlayerParryAssistImpact;
             }
             _enemyManager = enemyManager;
             _projectileManager = projectileManager;
@@ -212,6 +216,7 @@ namespace BizarreBrigade.Gameplay
             {
                 _player.OnBumpSwing -= HandlePlayerBumpSwing;
                 _player.OnParrySuccess -= HandlePlayerParrySuccess;
+                _player.OnParryAssistImpact -= HandlePlayerParryAssistImpact;
             }
             for (int i = 0; i < _companions.Count; i++)
             {
@@ -622,7 +627,6 @@ namespace BizarreBrigade.Gameplay
             bool hasInputDir = pushDir.sqrMagnitude > 0.01f;
 
             // Launch companions within swing radius
-            bool launchedAny = false;
             for (int i = 0; i < _companions.Count; i++)
             {
                 var comp = _companions[i];
@@ -645,12 +649,6 @@ namespace BizarreBrigade.Gameplay
                 comp.BumpHitEnemies.Clear();
                 comp.ViewObject.transform.localScale = new Vector3(1.32f, 1.32f, 1f);
                 VfxManager.Instance?.SpawnBurst(comp.ViewObject.transform.position, comp.Config.ThemeColor, 7);
-                launchedAny = true;
-            }
-
-            if (launchedAny && Camera.main != null)
-            {
-                Camera.main.GetComponent<CameraFollow2D>()?.TriggerShake(0.10f, 0.08f);
             }
 
             // Also knock back & damage close enemies hit by the J melee swing
@@ -686,6 +684,19 @@ namespace BizarreBrigade.Gameplay
 
         private void TickLaunchedCompanion(CompanionInstance comp, float dt)
         {
+            if (comp.ParryStagingTimer > 0f)
+            {
+                comp.ParryStagingTimer -= dt;
+                float pulse = 1.25f + Mathf.PingPong(Time.unscaledTime * 4f, 0.25f);
+                comp.ViewObject.transform.localScale = Vector3.one * (pulse * comp.BaseScaleFactor);
+                if (comp.ParryStagingTimer <= 0f)
+                {
+                    comp.Velocity = comp.ParryLaunchVelocity;
+                    comp.ParryLaunchVelocity = Vector3.zero;
+                }
+                return;
+            }
+
             comp.BumpActiveTimer -= dt;
             Vector3 pos = comp.ViewObject.transform.position + comp.Velocity * dt;
             comp.Velocity *= Mathf.Exp(-2.65f * dt);
@@ -1274,20 +1285,22 @@ namespace BizarreBrigade.Gameplay
                     0.24f);
                 VfxManager.Instance?.SpawnBurst(oldPos, new Color(1f, 0.86f, 0.24f), 6);
 
-                // Snap-gather right in front/flank of player like a ZZZ defensive assist switch-in
-                float sideOffset = maxAssist == 1 ? 0f : (i == 0 ? 0.62f : -0.62f);
-                Vector3 assistPos = ArenaBounds.ClampPlayable(playerPos + clashDir * 0.55f + flankPerp * sideOffset);
+                // Snap-gather right in front of player and hold briefly until player rams it toward target
+                float sideOffset = maxAssist == 1 ? 0f : (i == 0 ? 0f : 0.65f);
+                Vector3 assistPos = ArenaBounds.ClampPlayable(playerPos + clashDir * 0.90f + flankPerp * sideOffset);
                 comp.ViewObject.transform.position = assistPos;
 
                 Vector3 toTarget = targetPos - assistPos;
                 Vector3 dir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : clashDir;
 
-                comp.Velocity = dir * (23.5f * 1.30f);
-                comp.BumpActiveTimer = 0.75f;
+                comp.Velocity = Vector3.zero;
+                comp.ParryLaunchVelocity = dir * (23.5f * 1.42f);
+                comp.ParryStagingTimer = 0.24f;
+                comp.BumpActiveTimer = 0.95f;
                 comp.LaunchEffectTimer = 0f;
                 comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 comp.BumpHitEnemies.Clear();
-                comp.ViewObject.transform.localScale = new Vector3(1.45f, 1.45f, 1f) * comp.BaseScaleFactor;
+                comp.ViewObject.transform.localScale = new Vector3(1.42f, 1.42f, 1f) * comp.BaseScaleFactor;
                 if (comp.Renderer != null && Mathf.Abs(dir.x) > 0.05f) comp.Renderer.flipX = dir.x < 0f;
 
                 VfxManager.Instance?.SpawnDodgeAfterimage(
@@ -1297,11 +1310,30 @@ namespace BizarreBrigade.Gameplay
                     comp.Renderer != null && comp.Renderer.flipX,
                     new Color(1f, 0.94f, 0.55f, 0.72f),
                     0.22f);
-                VfxManager.Instance?.SpawnShockwaveRing(assistPos, new Color(1f, 0.88f, 0.26f, 0.85f), 0.25f, 1.9f, 0.20f);
+                VfxManager.Instance?.SpawnBurst(assistPos, new Color(1f, 0.90f, 0.30f), 8);
                 if (i == 0)
                 {
                     FloatingTextManager.Instance?.SpawnText(assistPos + Vector3.up * 0.65f, "闪现支援!", new Color(1f, 0.88f, 0.25f), isBig: false);
                 }
+            }
+        }
+
+        private void HandlePlayerParryAssistImpact(EnemyAgent parriedTarget, Vector3 pushDir)
+        {
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var comp = _companions[i];
+                if (comp.ParryStagingTimer <= 0f || comp.ViewObject == null) continue;
+                comp.ParryStagingTimer = 0f;
+                Vector3 dir = parriedTarget != null && !parriedTarget.IsDead
+                    ? (parriedTarget.transform.position - comp.ViewObject.transform.position).normalized
+                    : pushDir;
+                if (dir.sqrMagnitude <= 0.01f) dir = pushDir;
+                comp.Velocity = comp.ParryLaunchVelocity.sqrMagnitude > 0.1f ? comp.ParryLaunchVelocity : dir * (23.5f * 1.42f);
+                comp.ParryLaunchVelocity = Vector3.zero;
+                comp.BumpActiveTimer = 0.72f;
+                comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                comp.ViewObject.transform.localScale = new Vector3(1.55f, 1.55f, 1f) * comp.BaseScaleFactor;
             }
         }
 
@@ -1413,14 +1445,15 @@ namespace BizarreBrigade.Gameplay
                 0.30f);
 
             var camFollow = Camera.main != null ? Camera.main.GetComponent<CameraFollow2D>() : null;
-            camFollow?.TriggerPunchZoom(-1.05f, 0.34f);
-            camFollow?.TriggerDirectionKick(dir, 0.45f);
-            camFollow?.TriggerShake(0.36f, 0.28f);
+            camFollow?.TriggerFocusCloseUp(targetPos, -1.45f, 0.56f);
+            camFollow?.TriggerDirectionKick(dir, 0.40f);
+            camFollow?.TriggerShake(0.10f, 0.10f);
 
             var res = DamageCalculator.Resolve(new DamageRequest(raw, critRate, critDmg));
             if (!res.WasIgnored)
             {
                 target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
+                target.ApplyKnockback(dir * (target.IsBoss ? 7.5f : 12.5f));
                 VfxManager.Instance?.SpawnChainSlashExplosion(targetPos, comp.Config.ThemeColor, new Color(1f, 0.92f, 0.42f));
                 FloatingTextManager.Instance?.SpawnText(targetPos + Vector3.up * 0.95f, $"{callout} {res.FinalDamage}!", comp.Config.ThemeColor, isBig: true);
             }

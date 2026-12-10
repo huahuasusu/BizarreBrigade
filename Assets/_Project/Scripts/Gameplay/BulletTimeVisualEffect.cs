@@ -115,9 +115,9 @@ namespace BizarreBrigade.Gameplay
             }
             else if (_currentRadius > 0.005f)
             {
-                // Safety quick retract if bullet time stopped abruptly
-                _currentRadius = Mathf.MoveTowards(_currentRadius, 0f, maxCornerRadius * Time.unscaledDeltaTime * 6f);
-                _currentIntensity = Mathf.Clamp01(_currentRadius / (maxCornerRadius * 0.25f));
+                // Smoothly retract grayscale from screen corners back into the player (both on natural end & early dodge counter)
+                _currentRadius = Mathf.MoveTowards(_currentRadius, 0f, maxCornerRadius * Time.unscaledDeltaTime * 4.6f);
+                _currentIntensity = Mathf.Clamp01(_currentRadius / (maxCornerRadius * 0.28f));
             }
             else
             {

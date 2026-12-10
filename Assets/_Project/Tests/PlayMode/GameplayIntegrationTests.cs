@@ -530,7 +530,14 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(1, compMgr.Companions.Count);
             Assert.Greater(player.CurrentLoneWolfBonus.DamagePctBonus, 0f);
 
-            // 2. Spawn Boss nearby & test Extreme Evasion vs RedDodge threat + Left-Click Dodge Counter
+            // 2. Empty dodge without Red threat MUST NOT grant Dodge Counter or Bullet Time
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
+            Assert.IsFalse(clock.IsBulletTimeActive);
+            Assert.IsFalse(player.HasCounterShotReady);
+            player.Tick(0.65f);
+            player.Tick(0.65f);
+
+            // Spawn Boss nearby & test Extreme Evasion vs RedDodge threat + Left-Click Dodge Counter canceling Bullet Time
             Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 600, speed: 2f, contactDmg: 10f, immediate: true, isBoss: true, bossName: "测试梦魇", forcePersonality: UnitPersonality.Steady));
             var boss = enemyMgr.ActiveBoss;
             Assert.NotNull(boss);
@@ -559,15 +566,34 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsTrue(player.TryTriggerBump(Vector2.right));
             Assert.Less(boss.CurrentHP, hpBeforeCounter);
             Assert.IsFalse(player.HasCounterShotReady);
+            Assert.IsFalse(clock.IsBulletTimeActive);
+            Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
+            boss.KnockbackVelocity = Vector3.zero;
+            boss.transform.position = player.transform.position + Vector3.right * 2.4f;
 
-            // 3. Parry YellowParry Boss triggers Hitstop + Parry Slow + Daze + Companion Assist Launch
+            // 3. Parry YellowParry Boss -> Invincibility + Continuous Slow-Mo + Companion Warp + Collision Clash -> End Slow + Boss Recoil
             boss.WarningKind = TelegraphWarningKind.YellowParry;
             boss.TelegraphTimer = 0.5f;
             Assert.IsTrue(player.TryTriggerParry());
+            Assert.IsTrue(player.IsInvincible);
             Assert.IsTrue(clock.IsHitstopActive);
             Assert.IsTrue(clock.IsParrySlowActive);
             Assert.Greater(boss.Daze.CurrentDaze, 0f);
             Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
+            Assert.Greater(compMgr.Companions[0].ParryStagingTimer, 0f);
+
+            // Step clock & player through DashToCompanion -> RamTarget -> Clash collision
+            float dazeOnOpen = boss.Daze.CurrentDaze;
+            for (int step = 0; step < 30 && clock.IsParrySlowActive; step++)
+            {
+                clock.Step(0.02f, out float pDt, out float eDt);
+                player.Tick(pDt);
+                compMgr.Tick(pDt);
+                enemyMgr.Tick(eDt);
+            }
+            Assert.IsFalse(clock.IsParrySlowActive);
+            Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
+            Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
 
             // 4. Stun Boss & execute Chain Attack under 150% vulnerability
             bool stunnedFired = false;
@@ -703,6 +729,55 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(3, choices.Count);
             player.AcquireResonia(choices[0]);
             Assert.AreEqual(1, player.Resonia.OwnedCards.Count);
+
+            yield return null;
+            enemyMgr.ClearAll(dropLoot: false);
+            projMgr.ClearAll();
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator P2_DodgeCounterWindow_RequiresSuccess_AndExpiresAfterTimeout()
+        {
+            var root = new GameObject("TestDodgeWindowRoot");
+            root.AddComponent<SpriteRenderer>();
+            root.AddComponent<VfxManager>();
+            var player = root.AddComponent<PlayerController>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var clock = new ActionCombatClock();
+
+            enemyMgr.Initialize(player, dropMgr);
+            player.CombatClock = clock;
+            player.Initialize(enemyMgr, projMgr, dropMgr, ConfigDatabase.CreateDefault());
+            player.ApplyCharacter("AGong");
+
+            // Red threat triggers Extreme Evasion -> counter window active
+            Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 300, speed: 0.1f, contactDmg: 5f, immediate: true, forcePersonality: UnitPersonality.Steady));
+            var foe = enemyMgr.ActiveEnemies[0];
+            foe.transform.position = player.transform.position + Vector3.right * 1.5f;
+            foe.WarningKind = TelegraphWarningKind.RedDodge;
+
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
+            Assert.IsTrue(player.HasCounterShotReady);
+            Assert.Greater(player.DodgeCounterTimeRemaining, 1.0f);
+
+            // Stepping past Bullet Time / Dodge Counter window causes HasCounterShotReady to expire cleanly
+            for (int i = 0; i < 16; i++)
+            {
+                clock.Step(0.1f, out float pDt, out _);
+                player.Tick(pDt);
+            }
+            Assert.IsFalse(clock.IsBulletTimeActive);
+            Assert.IsFalse(player.HasCounterShotReady);
+            Assert.AreEqual(0f, player.DodgeCounterTimeRemaining, 0.001f);
+
+            // Pressing Left-Click / Bump after expiration performs regular swing, NOT Dodge Counter
+            int hpBefore = foe.CurrentHP;
+            Assert.IsTrue(player.TryTriggerBump(Vector2.right));
+            Assert.AreEqual(hpBefore, foe.CurrentHP);
 
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);

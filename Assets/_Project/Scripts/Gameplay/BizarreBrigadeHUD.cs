@@ -403,7 +403,7 @@ namespace BizarreBrigade.Gameplay
             float baseY = vh - 46f;
 
             string dodgeTxt = _player.HasCounterShotReady
-                ? "[左键/J] 闪避反击就绪!"
+                ? $"[左键/J] 极限闪反 {_player.DodgeCounterTimeRemaining:F1}s"
                 : (_player.DodgeCooldownRemaining > 0.05f
                     ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
                     : "[右键/Shift] 闪避");
