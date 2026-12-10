@@ -1,3 +1,4 @@
+using BizarreBrigade.Core;
 using UnityEngine;
 
 namespace BizarreBrigade.Gameplay
@@ -17,8 +18,22 @@ namespace BizarreBrigade.Gameplay
         public string BossName { get; private set; }
         public float ShootTimer { get; set; }
 
+        public EnemyArchetype Archetype { get; private set; } = EnemyArchetype.Slime;
+        public int RewardScore { get; private set; } = 100;
+        public int BountyDiamonds { get; private set; }
+        public float FrontDamageReduction { get; private set; }
+        public float AttackCooldown { get; private set; } = 2.0f;
+        public float ProjectileSpeed { get; private set; } = 6.0f;
+        public Vector3 FacingDirection { get; set; } = Vector3.right;
+        public float BehaviorTimer { get; set; }
+        public float TelegraphTimer { get; set; }
+        public float ActionTimer { get; set; }
+        public Vector3 LockedActionDir { get; set; }
+        public bool DidExplode { get; set; }
+
         private SpriteRenderer _sr;
         private MaterialPropertyBlock _mpb;
+        private LineRenderer _telegraphLine;
         private float _flashTimer;
         private float _slowTimer;
         private float _glowPhase;
@@ -45,7 +60,22 @@ namespace BizarreBrigade.Gameplay
             _mpb = new MaterialPropertyBlock();
         }
 
-        public void ResetState(int maxHp, float moveSpeed, float contactDamage, bool isBoss = false, string bossName = null, bool carriesDiamond = false)
+        public void ResetState(
+            int maxHp,
+            float moveSpeed,
+            float contactDamage,
+            bool isBoss = false,
+            string bossName = null,
+            bool carriesDiamond = false,
+            EnemyArchetype archetype = EnemyArchetype.Slime,
+            PixelSpriteKind spriteKind = PixelSpriteKind.EnemySlime,
+            float radius = 0.45f,
+            float scale = 1f,
+            int rewardScore = 100,
+            int bountyDiamonds = 0,
+            float frontDamageReduction = 0f,
+            float attackCooldown = 2.0f,
+            float projectileSpeed = 6.0f)
         {
             MaxHP = maxHp;
             CurrentHP = maxHp;
@@ -54,13 +84,28 @@ namespace BizarreBrigade.Gameplay
             IsBoss = isBoss;
             BossName = bossName;
             CarriesDiamond = carriesDiamond;
-            Radius = isBoss ? 1.05f : 0.45f;
-            ShootTimer = isBoss ? 2.0f : 999f;
-            _baseScale = isBoss ? Vector3.one * 1.9f : Vector3.one;
+            Archetype = isBoss ? EnemyArchetype.Boss : archetype;
+            RewardScore = rewardScore;
+            BountyDiamonds = bountyDiamonds;
+            FrontDamageReduction = frontDamageReduction;
+            AttackCooldown = attackCooldown > 0.05f ? attackCooldown : 2.0f;
+            ProjectileSpeed = projectileSpeed > 0.1f ? projectileSpeed : 6.0f;
+            Radius = isBoss ? 1.05f : radius;
+            ShootTimer = isBoss ? 2.0f : AttackCooldown * 0.6f;
+            BehaviorTimer = 0.8f;
+            TelegraphTimer = 0f;
+            ActionTimer = 0f;
+            LockedActionDir = Vector3.right;
+            FacingDirection = Vector3.left;
+            DidExplode = false;
+
+            float finalScale = isBoss ? 1.9f : scale;
+            _baseScale = Vector3.one * finalScale;
             transform.localScale = _baseScale;
             if (_sr != null)
             {
-                _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(isBoss ? PixelSpriteKind.EnemyBoss : PixelSpriteKind.EnemySlime);
+                PixelSpriteKind finalKind = isBoss ? PixelSpriteKind.EnemyBoss : spriteKind;
+                _sr.sprite = RuntimeSpriteFactory.GetPixelSprite(finalKind);
                 _sr.color = Color.white;
                 _sr.flipX = false;
             }
@@ -69,6 +114,56 @@ namespace BizarreBrigade.Gameplay
             _slowTimer = 0f;
             _glowPhase = 0f;
             SetFlash(0f);
+            HideTelegraph();
+        }
+
+        public void ShowTelegraphLine(Vector3 start, Vector3 end, Color color, float width = 0.14f)
+        {
+            EnsureTelegraphLine();
+            _telegraphLine.enabled = true;
+            _telegraphLine.loop = false;
+            _telegraphLine.positionCount = 2;
+            _telegraphLine.startWidth = width;
+            _telegraphLine.endWidth = width * 0.5f;
+            _telegraphLine.startColor = color;
+            _telegraphLine.endColor = color;
+            _telegraphLine.SetPosition(0, start);
+            _telegraphLine.SetPosition(1, end);
+        }
+
+        public void ShowTelegraphCircle(Vector3 center, float circleRadius, Color color, float width = 0.10f)
+        {
+            EnsureTelegraphLine();
+            const int segments = 24;
+            _telegraphLine.enabled = true;
+            _telegraphLine.loop = true;
+            _telegraphLine.positionCount = segments;
+            _telegraphLine.startWidth = width;
+            _telegraphLine.endWidth = width;
+            _telegraphLine.startColor = color;
+            _telegraphLine.endColor = color;
+            for (int i = 0; i < segments; i++)
+            {
+                float rad = (360f / segments) * i * Mathf.Deg2Rad;
+                _telegraphLine.SetPosition(i, center + new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f) * circleRadius);
+            }
+        }
+
+        public void HideTelegraph()
+        {
+            if (_telegraphLine != null) _telegraphLine.enabled = false;
+        }
+
+        private void EnsureTelegraphLine()
+        {
+            if (_telegraphLine != null) return;
+            var go = new GameObject("TelegraphLine");
+            go.transform.SetParent(transform);
+            go.transform.localPosition = Vector3.zero;
+            _telegraphLine = go.AddComponent<LineRenderer>();
+            _telegraphLine.useWorldSpace = true;
+            _telegraphLine.sortingOrder = 2;
+            _telegraphLine.material = new Material(Shader.Find("Sprites/Default"));
         }
 
         public void TickVisual(float dt)
@@ -104,10 +199,21 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
-        public bool TakeDamage(int damage)
+        public bool TakeDamage(int damage, Vector3? hitSourcePos = null)
         {
             if (IsDead) return false;
-            CurrentHP -= damage;
+            int finalDamage = damage;
+            if (FrontDamageReduction > 0f && hitSourcePos.HasValue)
+            {
+                Vector3 toSource = hitSourcePos.Value - transform.position;
+                if (toSource.sqrMagnitude > 0.01f && Vector3.Dot(toSource.normalized, FacingDirection) > 0.15f)
+                {
+                    finalDamage = Mathf.Max(1, Mathf.RoundToInt(damage * (1f - FrontDamageReduction)));
+                    VfxManager.Instance?.SpawnBurst(transform.position + FacingDirection * (Radius * 0.6f), new Color(0.75f, 0.90f, 1f), 2);
+                }
+            }
+
+            CurrentHP -= finalDamage;
             _flashTimer = 0.08f;
             SetFlash(1f);
             transform.localScale = new Vector3(_baseScale.x * 1.15f, _baseScale.y * 0.85f, 1f);
@@ -115,6 +221,7 @@ namespace BizarreBrigade.Gameplay
             if (CurrentHP <= 0)
             {
                 IsDead = true;
+                HideTelegraph();
                 return true;
             }
             return false;

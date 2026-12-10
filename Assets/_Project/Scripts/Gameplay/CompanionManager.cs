@@ -26,6 +26,7 @@ namespace BizarreBrigade.Gameplay
         public bool IsRanged { get; }
         public LaunchEffectType LaunchEffect { get; }
         public PixelSpriteKind SpriteKind { get; }
+        public ElementType Element { get; }
         public CurrencyType Currency { get; }
         public bool IsBlackMarket { get; }
         public StatModifier[] ItemModifiers { get; }
@@ -38,7 +39,8 @@ namespace BizarreBrigade.Gameplay
             PixelSpriteKind spriteKind = PixelSpriteKind.CompJungle,
             CurrencyType currency = CurrencyType.Gold,
             bool isBlackMarket = false,
-            StatModifier[] itemModifiers = null)
+            StatModifier[] itemModifiers = null,
+            ElementType element = ElementType.Physical)
         {
             Id = id;
             DisplayName = displayName;
@@ -52,6 +54,7 @@ namespace BizarreBrigade.Gameplay
             IsRanged = isRanged;
             LaunchEffect = launchEffect;
             SpriteKind = spriteKind;
+            Element = element;
             Currency = currency;
             IsBlackMarket = isBlackMarket;
             ItemModifiers = itemModifiers ?? Array.Empty<StatModifier>();
@@ -130,213 +133,72 @@ namespace BizarreBrigade.Gameplay
             _blackMarketList.Clear();
             _catalogById.Clear();
 
-            AddEntry(new ShopCatalogEntry(
-                "comp_primitive", "丛林人", "[原始人/剑士] 自主近战追击\n被敲飞后加速旋转挥砍周围敌人 · 伤 10", 15,
-                isCompanion: true, new Color(0.95f, 0.55f, 0.25f, 1f),
-                tags: new[] { SynergyTag.Primitive, SynergyTag.Blade }, baseDamage: 10f, baseCooldown: 1.05f, isRanged: false,
-                launchEffect: LaunchEffectType.WhirlwindSlash, spriteKind: PixelSpriteKind.CompJungle));
+            ConfigDatabase db = ConfigDatabase.GetOrLoadDefault();
 
-            AddEntry(new ShopCatalogEntry(
-                "comp_bull", "牛角勇士", "[原始人/剑士] 重装近战猛撞\n特性：强力击退敌人 · 基础伤 14", 20,
-                isCompanion: true, new Color(0.75f, 0.36f, 0.22f, 1f),
-                tags: new[] { SynergyTag.Primitive, SynergyTag.Blade }, baseDamage: 14f, baseCooldown: 1.15f, isRanged: false,
-                launchEffect: LaunchEffectType.WhirlwindSlash, spriteKind: PixelSpriteKind.CompBull));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_shaman", "丛林萨满", "[原始人/灵能] 图腾双发法球\n特性：每次齐射 2 颗斜向法球 · 伤 7", 24,
-                isCompanion: true, new Color(0.35f, 0.85f, 0.45f, 1f),
-                tags: new[] { SynergyTag.Primitive, SynergyTag.Psychic }, baseDamage: 7f, baseCooldown: 1.0f, isRanged: true,
-                launchEffect: LaunchEffectType.ArcaneNova, spriteKind: PixelSpriteKind.CompShaman));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_fox", "眯眼狐", "[灵能] 自主远程弹幕\n被敲飞后加速旋转连射法球 · 伤 8", 22,
-                isCompanion: true, new Color(0.75f, 0.45f, 0.95f, 1f),
-                tags: new[] { SynergyTag.Psychic }, baseDamage: 8f, baseCooldown: 0.95f, isRanged: true,
-                launchEffect: LaunchEffectType.ArcaneNova, spriteKind: PixelSpriteKind.CompFox));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_snowman", "雪球怪", "[冰霜] 寒冰减速弹幕\n特性：命中敌人减速 50% (2秒) · 伤 7", 18,
-                isCompanion: true, new Color(0.45f, 0.82f, 1f, 1f),
-                tags: new[] { SynergyTag.Frost }, baseDamage: 7f, baseCooldown: 0.95f, isRanged: true,
-                launchEffect: LaunchEffectType.ArcaneNova, spriteKind: PixelSpriteKind.CompSnowman));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_penguin", "企鹅骑士", "[冰霜/剑士] 寒冰近战突刺\n特性：挥砍附带冰霜减速 50% · 伤 11", 22,
-                isCompanion: true, new Color(0.32f, 0.62f, 0.95f, 1f),
-                tags: new[] { SynergyTag.Frost, SynergyTag.Blade }, baseDamage: 11f, baseCooldown: 1.0f, isRanged: false,
-                launchEffect: LaunchEffectType.WhirlwindSlash, spriteKind: PixelSpriteKind.CompPenguin));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_tv", "电视头", "[经济系] 辅助产金\n每波 +8 金币 · 被敲飞撞击沿途敌人", 20,
-                isCompanion: true, new Color(0.35f, 0.85f, 0.75f, 1f),
-                tags: new[] { SynergyTag.Economy }, baseDamage: 8f, baseCooldown: 99f, isRanged: false,
-                launchEffect: LaunchEffectType.StandardBump, spriteKind: PixelSpriteKind.CompTV));
-
-            AddEntry(new ShopCatalogEntry(
-                "comp_cat", "招财猫", "[经济系/灵能] 幸运招财\n特性：战斗中每 6s 掉 1 金币，波次 +12 金币", 26,
-                isCompanion: true, new Color(0.98f, 0.84f, 0.35f, 1f),
-                tags: new[] { SynergyTag.Economy, SynergyTag.Psychic }, baseDamage: 10f, baseCooldown: 99f, isRanged: false,
-                launchEffect: LaunchEffectType.StandardBump, spriteKind: PixelSpriteKind.CompCat));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_glove", "毛线手套", "移速 -10%\n生命恢复 +2/s", 16,
-                isCompanion: false, new Color(0.85f, 0.4f, 0.45f, 1f),
-                spriteKind: PixelSpriteKind.ItemGlove,
-                itemModifiers: new[]
+            foreach (var c in db.Companions)
+            {
+                ColorUtility.TryParseHtmlString(c.colorHex, out Color col);
+                var tags = new List<SynergyTag>(c.tags != null ? c.tags.Length : 0);
+                if (c.tags != null)
                 {
-                    new StatModifier(StatType.MoveSpeed, ModifierType.Percent, -0.10f),
-                    new StatModifier(StatType.HPRegen, ModifierType.Flat, 2f)
-                }));
+                    for (int i = 0; i < c.tags.Length; i++)
+                    {
+                        if (Enum.TryParse<SynergyTag>(c.tags[i], out var tag)) tags.Add(tag);
+                    }
+                }
 
-            AddEntry(new ShopCatalogEntry(
-                "item_collar", "护颈环", "移速 -15%\n护甲 +6", 22,
-                isCompanion: false, new Color(0.55f, 0.65f, 0.85f, 1f),
-                spriteKind: PixelSpriteKind.ItemCollar,
-                itemModifiers: new[]
+                AddEntry(new ShopCatalogEntry(
+                    c.id,
+                    c.displayName,
+                    c.description,
+                    c.basePrice,
+                    isCompanion: true,
+                    col,
+                    tags: tags.ToArray(),
+                    baseDamage: c.baseDamage,
+                    baseCooldown: c.baseCooldown,
+                    isRanged: c.isRanged,
+                    launchEffect: ParseEnum(c.launchEffect, LaunchEffectType.StandardBump),
+                    spriteKind: ParseEnum(c.spriteKind, PixelSpriteKind.CompJungle),
+                    currency: ParseEnum(c.currency, CurrencyType.Gold),
+                    isBlackMarket: c.isBlackMarket,
+                    element: ParseEnum(c.element, ElementType.Physical)));
+            }
+
+            foreach (var item in db.Items)
+            {
+                ColorUtility.TryParseHtmlString(item.colorHex, out Color col);
+                var mods = new List<StatModifier>(item.modifiers != null ? item.modifiers.Length : 0);
+                if (item.modifiers != null)
                 {
-                    new StatModifier(StatType.MoveSpeed, ModifierType.Percent, -0.15f),
-                    new StatModifier(StatType.Armor, ModifierType.Flat, 6f)
-                }));
+                    for (int i = 0; i < item.modifiers.Length; i++)
+                    {
+                        var m = item.modifiers[i];
+                        if (Enum.TryParse<StatType>(m.stat, out var stat) &&
+                            Enum.TryParse<ModifierType>(m.type, out var modType))
+                        {
+                            mods.Add(new StatModifier(stat, modType, m.value));
+                        }
+                    }
+                }
 
-            AddEntry(new ShopCatalogEntry(
-                "item_quill", "羽毛笔", "刷新减免 +20%\n旅伴远程伤 +4", 26,
-                isCompanion: false, new Color(0.95f, 0.85f, 0.35f, 1f),
-                spriteKind: PixelSpriteKind.ItemQuill,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.RerollDiscount, ModifierType.Percent, 0.20f),
-                    new StatModifier(StatType.BrigadeRangedDmg, ModifierType.Flat, 4f)
-                }));
+                AddEntry(new ShopCatalogEntry(
+                    item.id,
+                    item.displayName,
+                    item.description,
+                    item.basePrice,
+                    isCompanion: false,
+                    col,
+                    spriteKind: ParseEnum(item.spriteKind, PixelSpriteKind.ItemGlove),
+                    currency: ParseEnum(item.currency, CurrencyType.Gold),
+                    isBlackMarket: item.isBlackMarket,
+                    itemModifiers: mods.ToArray()));
+            }
+        }
 
-            AddEntry(new ShopCatalogEntry(
-                "item_badge", "力量徽章", "伤害 +15%\n暴击率 +8%", 20,
-                isCompanion: false, new Color(0.95f, 0.35f, 0.35f, 1f),
-                spriteKind: PixelSpriteKind.ItemBadge,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.DamagePct, ModifierType.Percent, 0.15f),
-                    new StatModifier(StatType.CritRate, ModifierType.Percent, 0.08f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_clover", "幸运四叶草", "闪避率 +8%\n寻宝/幸运 +10", 18,
-                isCompanion: false, new Color(0.35f, 0.9f, 0.45f, 1f),
-                spriteKind: PixelSpriteKind.ItemClover,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.DodgeRate, ModifierType.Percent, 0.08f),
-                    new StatModifier(StatType.Luck, ModifierType.Flat, 10f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_spike_armor", "尖刺护甲", "护甲 +8\n碰撞伤害 +12", 24,
-                isCompanion: false, new Color(0.65f, 0.78f, 0.92f, 1f),
-                spriteKind: PixelSpriteKind.ItemSpikeArmor,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.Armor, ModifierType.Flat, 8f),
-                    new StatModifier(StatType.CollisionDmg, ModifierType.Flat, 12f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_boots", "迅捷跑鞋", "移动速度 +18%\n闪避率 +6%", 19,
-                isCompanion: false, new Color(0.30f, 0.72f, 0.98f, 1f),
-                spriteKind: PixelSpriteKind.ItemBoots,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.MoveSpeed, ModifierType.Percent, 0.18f),
-                    new StatModifier(StatType.DodgeRate, ModifierType.Percent, 0.06f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_prism", "分裂棱镜", "额外弹幕 +1\n穿透次数 +1", 32,
-                isCompanion: false, new Color(0.45f, 0.95f, 1f, 1f),
-                spriteKind: PixelSpriteKind.ItemPrism,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.ProjectileCount, ModifierType.Flat, 1f),
-                    new StatModifier(StatType.Pierce, ModifierType.Flat, 1f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_goggles", "猎手目镜", "暴击率 +12%\n暴击伤害 +35%", 25,
-                isCompanion: false, new Color(0.95f, 0.42f, 0.30f, 1f),
-                spriteKind: PixelSpriteKind.ItemGoggles,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.CritRate, ModifierType.Percent, 0.12f),
-                    new StatModifier(StatType.CritDamage, ModifierType.Percent, 0.35f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "item_horn", "扩编号角", "旅伴上限 +1\n旅伴攻速 +12%", 30,
-                isCompanion: false, new Color(0.98f, 0.78f, 0.28f, 1f),
-                spriteKind: PixelSpriteKind.ItemHorn,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.MaxCompanions, ModifierType.Flat, 1f),
-                    new StatModifier(StatType.BrigadeAttackSpeed, ModifierType.Percent, 0.12f)
-                }));
-
-            // Black Market Exclusive Companions & Relics
-            AddEntry(new ShopCatalogEntry(
-                "bm_assassin", "暗影刺客", "[黑市/灵能/深渊] 暗影突袭刺客\n特性：追击时暗影瞬移闪现 + 旋风斩 · 伤 18", 2,
-                isCompanion: true, new Color(0.55f, 0.22f, 0.85f, 1f),
-                tags: new[] { SynergyTag.Psychic, SynergyTag.Curse }, baseDamage: 18f, baseCooldown: 0.70f, isRanged: false,
-                launchEffect: LaunchEffectType.WhirlwindSlash, spriteKind: PixelSpriteKind.CompShadow,
-                currency: CurrencyType.Diamond, isBlackMarket: true));
-
-            AddEntry(new ShopCatalogEntry(
-                "bm_abyss_eye", "深渊魔眼", "[黑市/灵能/深渊] 强力穿透魔弹\n特性：弹幕可穿透 3 个敌人 · 伤 13", 2,
-                isCompanion: true, new Color(0.75f, 0.20f, 0.65f, 1f),
-                tags: new[] { SynergyTag.Psychic, SynergyTag.Curse }, baseDamage: 13f, baseCooldown: 0.80f, isRanged: true,
-                launchEffect: LaunchEffectType.ArcaneNova, spriteKind: PixelSpriteKind.CompAbyssEye,
-                currency: CurrencyType.Diamond, isBlackMarket: true));
-
-            AddEntry(new ShopCatalogEntry(
-                "bm_gold_tooth", "贪婪金牙", "[黑市永久献祭] 每波工资 +15\n得分倍率 +30% · 永久扣生命上限", 2,
-                isCompanion: false, new Color(1f, 0.82f, 0.20f, 1f),
-                spriteKind: PixelSpriteKind.ItemGoldTooth,
-                currency: CurrencyType.MaxHP, isBlackMarket: true,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.Harvesting, ModifierType.Flat, 15f),
-                    new StatModifier(StatType.ScoreMultiplier, ModifierType.Percent, 0.30f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "bm_demon_pact", "恶魔契约", "[黑市永久献祭] 伤害 +40%\n暴击率 +15% · 永久扣生命上限", 3,
-                isCompanion: false, new Color(0.72f, 0.16f, 0.35f, 1f),
-                spriteKind: PixelSpriteKind.ItemDemonPact,
-                currency: CurrencyType.MaxHP, isBlackMarket: true,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.DamagePct, ModifierType.Percent, 0.40f),
-                    new StatModifier(StatType.CritRate, ModifierType.Percent, 0.15f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "bm_blood_chalice", "血契圣杯", "[黑市遗物] 生命偷取 +12%\n旅伴近战伤 +8", 2,
-                isCompanion: false, new Color(0.90f, 0.22f, 0.28f, 1f),
-                spriteKind: PixelSpriteKind.ItemChalice,
-                currency: CurrencyType.Diamond, isBlackMarket: true,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.LifeSteal, ModifierType.Percent, 0.12f),
-                    new StatModifier(StatType.BrigadeMeleeDmg, ModifierType.Flat, 8f)
-                }));
-
-            AddEntry(new ShopCatalogEntry(
-                "bm_frenzy_heart", "狂暴之心", "[黑市永久献祭] 全队攻速 +35%\n移动速度 +15% · 永久扣生命上限", 2,
-                isCompanion: false, new Color(0.98f, 0.32f, 0.22f, 1f),
-                spriteKind: PixelSpriteKind.Heart,
-                currency: CurrencyType.MaxHP, isBlackMarket: true,
-                itemModifiers: new[]
-                {
-                    new StatModifier(StatType.AttackSpeed, ModifierType.Percent, 0.35f),
-                    new StatModifier(StatType.BrigadeAttackSpeed, ModifierType.Percent, 0.35f),
-                    new StatModifier(StatType.MoveSpeed, ModifierType.Percent, 0.15f)
-                }));
+        private static T ParseEnum<T>(string raw, T fallback) where T : struct
+        {
+            return Enum.TryParse<T>(raw, out T parsed) ? parsed : fallback;
         }
 
         private void AddEntry(ShopCatalogEntry entry)
@@ -523,7 +385,7 @@ namespace BizarreBrigade.Gameplay
 
                 if (!res.WasIgnored)
                 {
-                    enemy.TakeDamage(res.FinalDamage);
+                    enemy.TakeDamage(res.FinalDamage, origin);
                     Vector3 knockDir = toEnemy.sqrMagnitude > 0.01f ? toEnemy.normalized : (hasInputDir ? (Vector3)pushDir : Vector3.right);
                     enemy.transform.position += knockDir * 0.70f;
                     FloatingTextManager.Instance?.SpawnText(
@@ -616,7 +478,7 @@ namespace BizarreBrigade.Gameplay
 
                     if (!res.WasIgnored)
                     {
-                        enemy.TakeDamage(res.FinalDamage);
+                        enemy.TakeDamage(res.FinalDamage, pos);
                         enemy.transform.position += comp.Velocity.normalized * 1.15f;
                         VfxManager.Instance?.SpawnBurst(enemy.transform.position, new Color(1f, 0.85f, 0.3f), 4);
                         FloatingTextManager.Instance?.SpawnText(
@@ -650,7 +512,7 @@ namespace BizarreBrigade.Gameplay
 
                 if (!res.WasIgnored)
                 {
-                    enemy.TakeDamage(res.FinalDamage);
+                    enemy.TakeDamage(res.FinalDamage, center);
                     if (appliesSlow) enemy.ApplySlow(2.0f);
                     if (toEnemy.sqrMagnitude > 0.01f) enemy.transform.position += toEnemy.normalized * knockback;
                     FloatingTextManager.Instance?.SpawnText(
@@ -847,7 +709,7 @@ namespace BizarreBrigade.Gameplay
 
                 if (!res.WasIgnored)
                 {
-                    target.TakeDamage(res.FinalDamage);
+                    target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
                     if (comp.Config.Id == "comp_penguin") target.ApplySlow(2.0f);
                     float knock = comp.Config.Id == "comp_bull" ? 1.5f : 0.45f;
                     Vector3 pushDir = (target.transform.position - comp.ViewObject.transform.position).normalized;

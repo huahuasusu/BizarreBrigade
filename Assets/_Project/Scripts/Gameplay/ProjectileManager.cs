@@ -96,7 +96,7 @@ namespace BizarreBrigade.Gameplay
 
                         if (!res.WasIgnored)
                         {
-                            enemy.TakeDamage(res.FinalDamage);
+                            enemy.TakeDamage(res.FinalDamage, p.transform.position);
                             if (p.AppliesSlow) enemy.ApplySlow(2.0f);
                             AudioManager.Instance?.Play(res.IsCrit ? SfxKind.Crit : SfxKind.Hit, res.IsCrit ? 0.35f : 0.22f);
                             FloatingTextManager.Instance?.SpawnText(

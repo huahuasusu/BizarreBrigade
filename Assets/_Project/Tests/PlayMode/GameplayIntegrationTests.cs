@@ -221,5 +221,46 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator P1_MultiArchetypeEnemies_AndShieldMitigation_WorkCleanly()
+        {
+            var root = new GameObject("TestArchetypesRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+
+            dropMgr.Initialize(player, new ShopLogic(0));
+            enemyMgr.Initialize(player, dropMgr);
+            var db = ConfigDatabase.GetOrLoadDefault();
+
+            enemyMgr.SpawnFromConfig(db.GetEnemy("enemy_charger"), wave: 2, immediate: true);
+            enemyMgr.SpawnFromConfig(db.GetEnemy("enemy_shooter"), wave: 3, immediate: true);
+            enemyMgr.SpawnFromConfig(db.GetEnemy("enemy_bomber"), wave: 4, immediate: true);
+            enemyMgr.SpawnFromConfig(db.GetEnemy("enemy_shield_elite"), wave: 3, immediate: true);
+            Assert.AreEqual(4, enemyMgr.ActiveCount);
+
+            yield return null;
+            for (int f = 0; f < 5; f++)
+            {
+                enemyMgr.Tick(0.05f);
+            }
+
+            // ShieldElite mitigates frontal hits by 50%, takes full damage from behind
+            EnemyAgent shieldElite = enemyMgr.ActiveEnemies[3];
+            shieldElite.FacingDirection = Vector3.right;
+            int hpBefore = shieldElite.CurrentHP;
+            shieldElite.TakeDamage(20, shieldElite.transform.position + Vector3.right * 2f);
+            int frontalDamageTaken = hpBefore - shieldElite.CurrentHP;
+            Assert.AreEqual(10, frontalDamageTaken);
+
+            int hpMid = shieldElite.CurrentHP;
+            shieldElite.TakeDamage(20, shieldElite.transform.position + Vector3.left * 2f);
+            Assert.AreEqual(20, hpMid - shieldElite.CurrentHP);
+
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

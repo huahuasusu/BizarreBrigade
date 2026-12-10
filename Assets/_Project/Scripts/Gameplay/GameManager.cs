@@ -34,14 +34,22 @@ namespace BizarreBrigade.Gameplay
         private float _chestTimer = 10f;
         private int _chestsSpawnedThisWave;
         private bool _bossSpawnedThisWave;
+        private bool _elitesSpawnedThisWave;
         private bool _runRecorded;
         private bool _isVacuumingLoot;
         private float _vacuumTimer;
+        private ConfigDatabase _configs;
 
-        public float GetWaveDuration(int wave) => waveDuration + (Mathf.Max(1, wave) - 1) * 3f;
+        public float GetWaveDuration(int wave)
+        {
+            _configs ??= ConfigDatabase.GetOrLoadDefault();
+            var cfg = _configs.GetWave(wave);
+            return cfg != null ? cfg.duration : waveDuration + (Mathf.Max(1, wave) - 1) * 3f;
+        }
 
         private void Awake()
         {
+            _configs = ConfigDatabase.GetOrLoadDefault();
             if (GetComponent<FloatingTextManager>() == null && FloatingTextManager.Instance == null)
             {
                 gameObject.AddComponent<FloatingTextManager>();
@@ -62,7 +70,7 @@ namespace BizarreBrigade.Gameplay
             if (enemyManager != null)
             {
                 enemyManager.Initialize(player, dropManager);
-                enemyManager.OnEnemyKilled += HandleEnemyKilled;
+                enemyManager.OnEnemyDefeated += HandleEnemyDefeated;
             }
             if (projectileManager != null) projectileManager.Initialize(enemyManager);
             if (dropManager != null) dropManager.Initialize(player, Shop);
@@ -153,27 +161,64 @@ namespace BizarreBrigade.Gameplay
             dropManager?.Tick(dt);
 
             int wave = StateMachine.CurrentWave;
-            if (!_bossSpawnedThisWave && (wave == 4 || wave == 10))
+            WaveConfigDto waveCfg = _configs?.GetWave(wave);
+
+            bool shouldSpawnBoss = waveCfg != null ? waveCfg.hasBoss : (wave == 4 || wave == 10);
+            if (!_bossSpawnedThisWave && shouldSpawnBoss)
             {
                 _bossSpawnedThisWave = true;
-                string bossName = wave == 4 ? "暗影梦魇" : "终焉梦魇";
-                enemyManager?.TrySpawnAroundPlayer(
-                    hp: 420 + wave * 110,
-                    speed: 2.0f + wave * 0.08f,
-                    contactDmg: 5f + wave * 0.7f,
-                    immediate: false,
-                    isBoss: true,
-                    bossName: bossName);
+                string bossName = waveCfg != null && !string.IsNullOrEmpty(waveCfg.bossName)
+                    ? waveCfg.bossName
+                    : (wave == 4 ? "暗影梦魇" : "终焉梦魇");
+                EnemyConfigDto bossCfg = _configs?.GetEnemy("enemy_boss");
+                if (bossCfg != null)
+                {
+                    enemyManager?.SpawnFromConfig(bossCfg, wave, immediate: false, bossNameOverride: bossName);
+                }
+                else
+                {
+                    enemyManager?.TrySpawnAroundPlayer(
+                        hp: 420 + wave * 110,
+                        speed: 2.0f + wave * 0.08f,
+                        contactDmg: 5f + wave * 0.7f,
+                        immediate: false,
+                        isBoss: true,
+                        bossName: bossName);
+                }
+            }
+
+            if (!_elitesSpawnedThisWave && waveCfg != null && waveCfg.eliteCount > 0 && StateMachine.WaveTimeRemaining <= GetWaveDuration(wave) - waveCfg.eliteTime)
+            {
+                _elitesSpawnedThisWave = true;
+                EnemyConfigDto eliteCfg = _configs?.GetEnemy("enemy_shield_elite");
+                if (eliteCfg != null)
+                {
+                    for (int e = 0; e < waveCfg.eliteCount; e++)
+                    {
+                        enemyManager?.SpawnFromConfig(eliteCfg, wave, immediate: false);
+                    }
+                }
             }
 
             _spawnTimer -= dt;
             if (_spawnTimer <= 0f)
             {
-                _spawnTimer = Mathf.Max(0.12f, 0.58f - (wave - 1) * 0.05f);
-                int enemyHp = Mathf.RoundToInt(22 + wave * 10 + wave * wave * 2.2f);
-                float enemySpeed = 2.3f + wave * 0.16f;
-                float enemyDmg = 3f + (wave - 1) * 1.35f;
-                enemyManager?.TrySpawnAroundPlayer(hp: enemyHp, speed: enemySpeed, contactDmg: enemyDmg);
+                _spawnTimer = waveCfg != null
+                    ? waveCfg.spawnInterval
+                    : Mathf.Max(0.12f, 0.58f - (wave - 1) * 0.05f);
+
+                EnemyConfigDto picked = _configs?.PickWeightedEnemyForWave(wave);
+                if (picked != null)
+                {
+                    enemyManager?.SpawnFromConfig(picked, wave);
+                }
+                else
+                {
+                    int enemyHp = Mathf.RoundToInt(22 + wave * 10 + wave * wave * 2.2f);
+                    float enemySpeed = 2.3f + wave * 0.16f;
+                    float enemyDmg = 3f + (wave - 1) * 1.35f;
+                    enemyManager?.TrySpawnAroundPlayer(hp: enemyHp, speed: enemySpeed, contactDmg: enemyDmg);
+                }
             }
 
             if (_chestsSpawnedThisWave < 2)
@@ -237,10 +282,11 @@ namespace BizarreBrigade.Gameplay
             dropManager.SpawnChest(chosen);
         }
 
-        private void HandleEnemyKilled(bool isBoss)
+        private void HandleEnemyDefeated(EnemyAgent enemy)
         {
             float mult = player != null ? player.Stats.Get(StatType.ScoreMultiplier) : 1f;
-            Score += Mathf.RoundToInt((isBoss ? 1500 : 100) * mult);
+            int basePts = enemy != null ? enemy.RewardScore : 100;
+            Score += Mathf.RoundToInt(basePts * mult);
         }
 
         public void ForceEndCurrentWave()
@@ -282,6 +328,7 @@ namespace BizarreBrigade.Gameplay
         {
             shopArena?.SetVisible(false);
             _bossSpawnedThisWave = false;
+            _elitesSpawnedThisWave = false;
             _chestsSpawnedThisWave = 0;
             _chestTimer = 9f;
             int nextWave = StateMachine.CurrentWave + 1;

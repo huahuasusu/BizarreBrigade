@@ -1,0 +1,104 @@
+{
+  "waves": [
+    {
+      "wave": 1,
+      "duration": 22.0,
+      "spawnInterval": 0.58,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 0,
+      "eliteTime": 0.0,
+      "enemyPool": ["enemy_slime"]
+    },
+    {
+      "wave": 2,
+      "duration": 25.0,
+      "spawnInterval": 0.53,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 0,
+      "eliteTime": 0.0,
+      "enemyPool": ["enemy_slime", "enemy_charger"]
+    },
+    {
+      "wave": 3,
+      "duration": 28.0,
+      "spawnInterval": 0.48,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 1,
+      "eliteTime": 14.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter"]
+    },
+    {
+      "wave": 4,
+      "duration": 31.0,
+      "spawnInterval": 0.43,
+      "hasBoss": true,
+      "bossName": "暗影梦魇",
+      "eliteCount": 0,
+      "eliteTime": 0.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 5,
+      "duration": 34.0,
+      "spawnInterval": 0.38,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 1,
+      "eliteTime": 12.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 6,
+      "duration": 37.0,
+      "spawnInterval": 0.33,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 1,
+      "eliteTime": 15.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 7,
+      "duration": 40.0,
+      "spawnInterval": 0.28,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 2,
+      "eliteTime": 12.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 8,
+      "duration": 43.0,
+      "spawnInterval": 0.23,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 1,
+      "eliteTime": 16.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 9,
+      "duration": 46.0,
+      "spawnInterval": 0.18,
+      "hasBoss": false,
+      "bossName": "",
+      "eliteCount": 2,
+      "eliteTime": 14.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    },
+    {
+      "wave": 10,
+      "duration": 49.0,
+      "spawnInterval": 0.14,
+      "hasBoss": true,
+      "bossName": "终焉空洞主宰",
+      "eliteCount": 1,
+      "eliteTime": 20.0,
+      "enemyPool": ["enemy_slime", "enemy_charger", "enemy_shooter", "enemy_bomber"]
+    }
+  ]
+}

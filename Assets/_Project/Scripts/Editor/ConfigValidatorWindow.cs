@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using BizarreBrigade.Core;
 using BizarreBrigade.Gameplay;
 using UnityEditor;
 using UnityEngine;
@@ -73,11 +75,47 @@ namespace BizarreBrigade.Editor
             _errors.Clear();
             _passes.Clear();
 
+            ValidateJsonConfigs();
             ValidateCatalog();
             ValidatePrefab<EnemyAgent>("Assets/_Project/Prefabs/Enemy.prefab");
             ValidatePrefab<ProjectileAgent>("Assets/_Project/Prefabs/Projectile.prefab");
             ValidatePrefab<DropItem>("Assets/_Project/Prefabs/Coin.prefab");
             ValidateShaderAndScene();
+        }
+
+        private void ValidateJsonConfigs()
+        {
+            ConfigDatabase.ClearCache();
+            var db = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
+            int beforeCount = _errors.Count;
+
+            for (int i = 0; i < db.ValidationErrors.Count; i++)
+            {
+                _errors.Add(db.ValidationErrors[i]);
+            }
+
+            foreach (var c in db.Companions)
+            {
+                if (!Enum.TryParse<PixelSpriteKind>(c.spriteKind, out _))
+                    _errors.Add($"[companions.json] {c.id} 无效精灵枚举: {c.spriteKind}");
+                if (!Enum.TryParse<LaunchEffectType>(c.launchEffect, out _))
+                    _errors.Add($"[companions.json] {c.id} 无效敲飞效果枚举: {c.launchEffect}");
+            }
+            foreach (var item in db.Items)
+            {
+                if (!Enum.TryParse<PixelSpriteKind>(item.spriteKind, out _))
+                    _errors.Add($"[items.json] {item.id} 无效精灵枚举: {item.spriteKind}");
+            }
+            foreach (var e in db.Enemies)
+            {
+                if (!Enum.TryParse<PixelSpriteKind>(e.spriteKind, out _))
+                    _errors.Add($"[enemies.json] {e.id} 无效精灵枚举: {e.spriteKind}");
+            }
+
+            if (_errors.Count == beforeCount)
+            {
+                _passes.Add($"JSON 外部配置与跨表校验通过（旅伴 {db.Companions.Count} | 遗物 {db.Items.Count} | 敌人 {db.Enemies.Count} | 波次 {db.Waves.Count}）");
+            }
         }
 
         private void ValidateShaderAndScene()

@@ -1,0 +1,201 @@
+{
+  "items": [
+    {
+      "id": "item_glove",
+      "displayName": "毛线手套",
+      "description": "移速 -10%\n生命恢复 +2/s",
+      "basePrice": 16,
+      "colorHex": "#D96673",
+      "spriteKind": "ItemGlove",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "MoveSpeed", "type": "Percent", "value": -0.10 },
+        { "stat": "HPRegen", "type": "Flat", "value": 2.0 }
+      ]
+    },
+    {
+      "id": "item_collar",
+      "displayName": "护颈环",
+      "description": "移速 -15%\n护甲 +6",
+      "basePrice": 22,
+      "colorHex": "#8CA6D9",
+      "spriteKind": "ItemCollar",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "MoveSpeed", "type": "Percent", "value": -0.15 },
+        { "stat": "Armor", "type": "Flat", "value": 6.0 }
+      ]
+    },
+    {
+      "id": "item_quill",
+      "displayName": "羽毛笔",
+      "description": "刷新减免 +20%\n旅伴远程伤 +4",
+      "basePrice": 26,
+      "colorHex": "#F2D959",
+      "spriteKind": "ItemQuill",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "RerollDiscount", "type": "Percent", "value": 0.20 },
+        { "stat": "BrigadeRangedDmg", "type": "Flat", "value": 4.0 }
+      ]
+    },
+    {
+      "id": "item_badge",
+      "displayName": "力量徽章",
+      "description": "伤害 +15%\n暴击率 +8%",
+      "basePrice": 20,
+      "colorHex": "#F25959",
+      "spriteKind": "ItemBadge",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "DamagePct", "type": "Percent", "value": 0.15 },
+        { "stat": "CritRate", "type": "Percent", "value": 0.08 }
+      ]
+    },
+    {
+      "id": "item_clover",
+      "displayName": "幸运四叶草",
+      "description": "闪避率 +8%\n寻宝/幸运 +10",
+      "basePrice": 18,
+      "colorHex": "#59E673",
+      "spriteKind": "ItemClover",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "DodgeRate", "type": "Percent", "value": 0.08 },
+        { "stat": "Luck", "type": "Flat", "value": 10.0 }
+      ]
+    },
+    {
+      "id": "item_spike_armor",
+      "displayName": "尖刺护甲",
+      "description": "护甲 +8\n碰撞伤害 +12",
+      "basePrice": 24,
+      "colorHex": "#A6C7EB",
+      "spriteKind": "ItemSpikeArmor",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "Armor", "type": "Flat", "value": 8.0 },
+        { "stat": "CollisionDmg", "type": "Flat", "value": 12.0 }
+      ]
+    },
+    {
+      "id": "item_boots",
+      "displayName": "迅捷跑鞋",
+      "description": "移动速度 +18%\n闪避率 +6%",
+      "basePrice": 19,
+      "colorHex": "#4DB8FA",
+      "spriteKind": "ItemBoots",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "MoveSpeed", "type": "Percent", "value": 0.18 },
+        { "stat": "DodgeRate", "type": "Percent", "value": 0.06 }
+      ]
+    },
+    {
+      "id": "item_prism",
+      "displayName": "分裂棱镜",
+      "description": "额外弹幕 +1\n穿透次数 +1",
+      "basePrice": 32,
+      "colorHex": "#73F2FF",
+      "spriteKind": "ItemPrism",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "ProjectileCount", "type": "Flat", "value": 1.0 },
+        { "stat": "Pierce", "type": "Flat", "value": 1.0 }
+      ]
+    },
+    {
+      "id": "item_goggles",
+      "displayName": "猎手目镜",
+      "description": "暴击率 +12%\n暴击伤害 +35%",
+      "basePrice": 25,
+      "colorHex": "#F26B4D",
+      "spriteKind": "ItemGoggles",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "CritRate", "type": "Percent", "value": 0.12 },
+        { "stat": "CritDamage", "type": "Percent", "value": 0.35 }
+      ]
+    },
+    {
+      "id": "item_horn",
+      "displayName": "扩编号角",
+      "description": "旅伴上限 +1\n旅伴攻速 +12%",
+      "basePrice": 30,
+      "colorHex": "#FAC747",
+      "spriteKind": "ItemHorn",
+      "currency": "Gold",
+      "isBlackMarket": false,
+      "modifiers": [
+        { "stat": "MaxCompanions", "type": "Flat", "value": 1.0 },
+        { "stat": "BrigadeAttackSpeed", "type": "Percent", "value": 0.12 }
+      ]
+    },
+    {
+      "id": "bm_gold_tooth",
+      "displayName": "贪婪金牙",
+      "description": "[黑市永久献祭] 每波工资 +15\n得分倍率 +30% · 永久扣生命上限",
+      "basePrice": 2,
+      "colorHex": "#FFD133",
+      "spriteKind": "ItemGoldTooth",
+      "currency": "MaxHP",
+      "isBlackMarket": true,
+      "modifiers": [
+        { "stat": "Harvesting", "type": "Flat", "value": 15.0 },
+        { "stat": "ScoreMultiplier", "type": "Percent", "value": 0.30 }
+      ]
+    },
+    {
+      "id": "bm_demon_pact",
+      "displayName": "恶魔契约",
+      "description": "[黑市永久献祭] 伤害 +40%\n暴击率 +15% · 永久扣生命上限",
+      "basePrice": 3,
+      "colorHex": "#B82959",
+      "spriteKind": "ItemDemonPact",
+      "currency": "MaxHP",
+      "isBlackMarket": true,
+      "modifiers": [
+        { "stat": "DamagePct", "type": "Percent", "value": 0.40 },
+        { "stat": "CritRate", "type": "Percent", "value": 0.15 }
+      ]
+    },
+    {
+      "id": "bm_blood_chalice",
+      "displayName": "血契圣杯",
+      "description": "[黑市遗物] 生命偷取 +12%\n旅伴近战伤 +8",
+      "basePrice": 2,
+      "colorHex": "#E63847",
+      "spriteKind": "ItemChalice",
+      "currency": "Diamond",
+      "isBlackMarket": true,
+      "modifiers": [
+        { "stat": "LifeSteal", "type": "Percent", "value": 0.12 },
+        { "stat": "BrigadeMeleeDmg", "type": "Flat", "value": 8.0 }
+      ]
+    },
+    {
+      "id": "bm_frenzy_heart",
+      "displayName": "狂暴之心",
+      "description": "[黑市永久献祭] 全队攻速 +35%\n移动速度 +15% · 永久扣生命上限",
+      "basePrice": 2,
+      "colorHex": "#FA5238",
+      "spriteKind": "Heart",
+      "currency": "MaxHP",
+      "isBlackMarket": true,
+      "modifiers": [
+        { "stat": "AttackSpeed", "type": "Percent", "value": 0.35 },
+        { "stat": "BrigadeAttackSpeed", "type": "Percent", "value": 0.35 },
+        { "stat": "MoveSpeed", "type": "Percent", "value": 0.15 }
+      ]
+    }
+  ]
+}

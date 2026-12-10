@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using BizarreBrigade.Core;
 using NUnit.Framework;
 
@@ -194,6 +195,37 @@ namespace BizarreBrigade.Tests.EditMode
             shop.OnNewWaveShopOpened(idx => new ShopOffer($"wave_{idx}", "Wave Offer", 18, false));
             Assert.AreEqual("locked_item", shop.GetSlot(0).Id);
             Assert.AreEqual("wave_2", shop.GetSlot(2).Id);
+        }
+
+        [Test]
+        public void TC23_ConfigDatabase_ValidatesJsonTables_AndCatchesBrokenCrossRefs()
+        {
+            ConfigDatabase.ClearCache();
+            var db = ConfigDatabase.LoadFromDirectory(ConfigDatabase.DefaultConfigDirectory);
+            Assert.AreEqual(0, db.ValidationErrors.Count, string.Join("\n", db.ValidationErrors));
+            Assert.AreEqual(10, db.Companions.Count);
+            Assert.AreEqual(14, db.Items.Count);
+            Assert.AreEqual(6, db.Enemies.Count);
+            Assert.AreEqual(10, db.Waves.Count);
+
+            // Broken temp directory test: invalid JSON + dangling enemy ID reference
+            string tempDir = Path.Combine(Path.GetTempPath(), $"bb_cfg_test_{System.Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(tempDir, "companions.json"), "{ invalid json ");
+                File.WriteAllText(Path.Combine(tempDir, "items.json"), "{ \"items\": [] }");
+                File.WriteAllText(Path.Combine(tempDir, "enemies.json"), "{ \"enemies\": [] }");
+                File.WriteAllText(Path.Combine(tempDir, "waves.json"),
+                    "{ \"waves\": [ { \"wave\": 1, \"duration\": 20, \"spawnInterval\": 0.5, \"enemyPool\": [\"missing_enemy\"] } ] }");
+
+                var brokenDb = ConfigDatabase.LoadFromDirectory(tempDir);
+                Assert.GreaterOrEqual(brokenDb.ValidationErrors.Count, 2);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
         }
     }
 }

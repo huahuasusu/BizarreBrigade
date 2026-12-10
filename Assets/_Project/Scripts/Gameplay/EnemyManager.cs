@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BizarreBrigade.Core;
 using UnityEngine;
 using UnityEngine.Pool;
 using Random = UnityEngine.Random;
@@ -8,7 +9,8 @@ namespace BizarreBrigade.Gameplay
 {
     /// <summary>
     /// Centralized enemy pool & batch updater with ground spawn warnings,
-    /// Boss radial bullet patterns, and MAX_ACTIVE_ENEMIES = 250 cap.
+    /// multi-archetype AI (Slime, Charger, Shooter, Bomber, ShieldElite, Boss),
+    /// and MAX_ACTIVE_ENEMIES = 250 cap.
     /// </summary>
     public sealed class EnemyManager : MonoBehaviour
     {
@@ -24,6 +26,15 @@ namespace BizarreBrigade.Gameplay
             public bool IsBoss;
             public bool CarriesDiamond;
             public string BossName;
+            public EnemyArchetype Archetype;
+            public PixelSpriteKind SpriteKind;
+            public float Radius;
+            public float Scale;
+            public int RewardScore;
+            public int BountyDiamonds;
+            public float FrontDamageReduction;
+            public float AttackCooldown;
+            public float ProjectileSpeed;
             public GameObject Marker;
         }
 
@@ -54,6 +65,7 @@ namespace BizarreBrigade.Gameplay
         public int ActiveCount => _activeEnemies.Count;
         public EnemyAgent ActiveBoss { get; private set; }
         public event Action<bool> OnEnemyKilled; // param: isBoss
+        public event Action<EnemyAgent> OnEnemyDefeated;
 
         public void Initialize(PlayerController player, DropManager dropManager)
         {
@@ -92,29 +104,68 @@ namespace BizarreBrigade.Gameplay
                 maxSize: MaxActiveEnemies);
         }
 
+        public bool SpawnFromConfig(EnemyConfigDto cfg, int wave, bool immediate = false, string bossNameOverride = null, bool? forceDiamond = null)
+        {
+            if (cfg == null) return TrySpawnAroundPlayer(immediate: immediate, forceDiamond: forceDiamond);
+
+            EnemyArchetype archetype = Enum.TryParse<EnemyArchetype>(cfg.archetype, out var a) ? a : EnemyArchetype.Slime;
+            PixelSpriteKind spriteKind = Enum.TryParse<PixelSpriteKind>(cfg.spriteKind, out var s) ? s : PixelSpriteKind.EnemySlime;
+            bool isBoss = archetype == EnemyArchetype.Boss;
+            string finalBossName = !string.IsNullOrEmpty(bossNameOverride) ? bossNameOverride : cfg.displayName;
+
+            return TrySpawnInternal(
+                hp: cfg.EvaluateHP(wave),
+                speed: cfg.EvaluateSpeed(wave),
+                contactDmg: cfg.EvaluateContactDamage(wave),
+                immediate: immediate,
+                isBoss: isBoss,
+                bossName: finalBossName,
+                forceDiamond: forceDiamond,
+                archetype: archetype,
+                spriteKind: spriteKind,
+                radius: cfg.radius > 0f ? cfg.radius : 0.45f,
+                scale: cfg.scale > 0f ? cfg.scale : 1f,
+                rewardScore: cfg.rewardScore > 0 ? cfg.rewardScore : 100,
+                bountyDiamonds: cfg.bountyDiamonds,
+                frontDamageReduction: cfg.frontDamageReduction,
+                attackCooldown: cfg.attackCooldown,
+                projectileSpeed: cfg.projectileSpeed);
+        }
+
         public bool TrySpawnAroundPlayer(int hp = 25, float speed = 2.4f, float contactDmg = 8f, bool immediate = false, bool isBoss = false, string bossName = "暗影梦魇", bool? forceDiamond = null)
+        {
+            return TrySpawnInternal(
+                hp: hp,
+                speed: speed,
+                contactDmg: contactDmg,
+                immediate: immediate,
+                isBoss: isBoss,
+                bossName: bossName,
+                forceDiamond: forceDiamond,
+                archetype: isBoss ? EnemyArchetype.Boss : EnemyArchetype.Slime,
+                spriteKind: isBoss ? PixelSpriteKind.EnemyBoss : PixelSpriteKind.EnemySlime,
+                radius: isBoss ? 1.05f : 0.45f,
+                scale: isBoss ? 1.9f : 1f,
+                rewardScore: isBoss ? 1500 : 100,
+                bountyDiamonds: isBoss ? 2 : 0,
+                frontDamageReduction: 0f,
+                attackCooldown: 1.7f,
+                projectileSpeed: 5.8f);
+        }
+
+        private bool TrySpawnInternal(
+            int hp, float speed, float contactDmg, bool immediate, bool isBoss, string bossName, bool? forceDiamond,
+            EnemyArchetype archetype, PixelSpriteKind spriteKind, float radius, float scale,
+            int rewardScore, int bountyDiamonds, float frontDamageReduction, float attackCooldown, float projectileSpeed)
         {
             if (_activeEnemies.Count + _pendingSpawns.Count >= MaxActiveEnemies || _player == null || enemyPrefab == null)
                 return false;
 
-            bool carriesDiamond = !isBoss && (forceDiamond ?? Random.value < 0.08f);
+            bool carriesDiamond = !isBoss && (forceDiamond ?? (bountyDiamonds > 0 || Random.value < 0.08f));
             Vector2 offset = Random.insideUnitCircle.normalized * spawnRadius;
             Vector3 pos = ArenaBounds.ClampPlayable(_player.transform.position + (Vector3)offset);
 
-            if (immediate)
-            {
-                SpawnImmediate(pos, hp, speed, contactDmg, isBoss, bossName, carriesDiamond);
-                return true;
-            }
-
-            var marker = new GameObject("SpawnWarning");
-            marker.transform.SetParent(transform);
-            marker.transform.position = pos;
-            var sr = marker.AddComponent<SpriteRenderer>();
-            sr.sprite = _warningSprite;
-            sr.sortingOrder = 1;
-
-            _pendingSpawns.Add(new PendingSpawn
+            var pending = new PendingSpawn
             {
                 Position = pos,
                 Timer = 0.55f,
@@ -124,18 +175,45 @@ namespace BizarreBrigade.Gameplay
                 IsBoss = isBoss,
                 CarriesDiamond = carriesDiamond,
                 BossName = bossName,
-                Marker = marker
-            });
+                Archetype = archetype,
+                SpriteKind = spriteKind,
+                Radius = radius,
+                Scale = scale,
+                RewardScore = rewardScore,
+                BountyDiamonds = bountyDiamonds,
+                FrontDamageReduction = frontDamageReduction,
+                AttackCooldown = attackCooldown,
+                ProjectileSpeed = projectileSpeed,
+                Marker = null
+            };
+
+            if (immediate)
+            {
+                SpawnImmediate(pending);
+                return true;
+            }
+
+            var marker = new GameObject("SpawnWarning");
+            marker.transform.SetParent(transform);
+            marker.transform.position = pos;
+            var sr = marker.AddComponent<SpriteRenderer>();
+            sr.sprite = _warningSprite;
+            sr.sortingOrder = 1;
+            pending.Marker = marker;
+            _pendingSpawns.Add(pending);
             return true;
         }
 
-        private void SpawnImmediate(Vector3 pos, int hp, float speed, float contactDmg, bool isBoss, string bossName, bool carriesDiamond)
+        private void SpawnImmediate(PendingSpawn p)
         {
             EnemyAgent enemy = _pool.Get();
-            enemy.transform.position = pos;
-            enemy.ResetState(hp, speed, contactDmg, isBoss, bossName, carriesDiamond);
+            enemy.transform.position = p.Position;
+            enemy.ResetState(
+                p.HP, p.Speed, p.ContactDamage, p.IsBoss, p.BossName, p.CarriesDiamond,
+                p.Archetype, p.SpriteKind, p.Radius, p.Scale, p.RewardScore, p.BountyDiamonds,
+                p.FrontDamageReduction, p.AttackCooldown, p.ProjectileSpeed);
             _activeEnemies.Add(enemy);
-            if (isBoss) ActiveBoss = enemy;
+            if (p.IsBoss) ActiveBoss = enemy;
         }
 
         public void Tick(float dt)
@@ -152,36 +230,199 @@ namespace BizarreBrigade.Gameplay
                 if (enemy.IsDead)
                 {
                     bool wasBoss = enemy.IsBoss;
-                    ReleaseAt(i, dropLoot: true);
-                    OnEnemyKilled?.Invoke(wasBoss);
+                    bool dropLoot = !enemy.DidExplode;
+                    ReleaseAt(i, dropLoot: dropLoot);
+                    if (dropLoot)
+                    {
+                        OnEnemyKilled?.Invoke(wasBoss);
+                        OnEnemyDefeated?.Invoke(enemy);
+                    }
                     continue;
                 }
 
                 enemy.TickVisual(dt);
                 Vector3 toPlayer = playerPos - enemy.transform.position;
                 float distSq = toPlayer.sqrMagnitude;
+                float dist = distSq > 0.0001f ? Mathf.Sqrt(distSq) : 0f;
+                Vector3 dirToPlayer = dist > 0.0001f ? toPlayer / dist : Vector3.right;
 
-                if (distSq > 0.001f)
+                switch (enemy.Archetype)
                 {
-                    float invDist = 1f / Mathf.Sqrt(distSq);
-                    enemy.transform.position += toPlayer * (invDist * enemy.EffectiveMoveSpeed * dt);
-                    enemy.SetFacingX(toPlayer.x);
+                    case EnemyArchetype.Charger:
+                        TickCharger(enemy, dirToPlayer, dist, dt);
+                        break;
+                    case EnemyArchetype.Shooter:
+                        TickShooter(enemy, dirToPlayer, dist, dt);
+                        break;
+                    case EnemyArchetype.Bomber:
+                        TickBomber(enemy, dirToPlayer, dist, dt);
+                        break;
+                    case EnemyArchetype.ShieldElite:
+                        TickShieldElite(enemy, dirToPlayer, dist, dt);
+                        break;
+                    case EnemyArchetype.Boss:
+                        TickBoss(enemy, dirToPlayer, dist, dt);
+                        break;
+                    default:
+                        MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+                        break;
                 }
 
+                if (enemy.IsDead) continue;
+
                 float hitR = enemy.Radius + 0.4f;
-                if (distSq <= hitR * hitR)
+                if ((playerPos - enemy.transform.position).sqrMagnitude <= hitR * hitR)
                 {
                     _player.ReceiveDamage(enemy.ContactDamage);
                 }
+            }
+        }
 
-                if (enemy.IsBoss)
+        private static void MoveAndFace(EnemyAgent enemy, Vector3 moveDir, float speed, float dt)
+        {
+            if (moveDir.sqrMagnitude <= 0.0001f) return;
+            Vector3 next = enemy.transform.position + moveDir * (speed * dt);
+            enemy.transform.position = ArenaBounds.ClampPlayable(next);
+            enemy.FacingDirection = moveDir.normalized;
+            enemy.SetFacingX(moveDir.x);
+        }
+
+        private void TickCharger(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (enemy.ActionTimer > 0f)
+            {
+                enemy.ActionTimer -= dt;
+                MoveAndFace(enemy, enemy.LockedActionDir, enemy.ProjectileSpeed, dt);
+                if (enemy.ActionTimer <= 0f)
                 {
-                    enemy.ShootTimer -= dt;
-                    if (enemy.ShootTimer <= 0f)
+                    enemy.BehaviorTimer = enemy.AttackCooldown;
+                }
+                return;
+            }
+
+            if (enemy.TelegraphTimer > 0f)
+            {
+                enemy.TelegraphTimer -= dt;
+                Vector3 pos = enemy.transform.position;
+                enemy.ShowTelegraphLine(pos, ArenaBounds.ClampPlayable(pos + enemy.LockedActionDir * 5.2f), new Color(1f, 0.78f, 0.22f, 0.9f));
+                if (enemy.TelegraphTimer <= 0f)
+                {
+                    enemy.HideTelegraph();
+                    enemy.ActionTimer = 0.42f;
+                }
+                return;
+            }
+
+            enemy.BehaviorTimer -= dt;
+            MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            if (enemy.BehaviorTimer <= 0f && dist <= 6.2f && dist >= 1.2f)
+            {
+                enemy.LockedActionDir = dirToPlayer;
+                enemy.TelegraphTimer = 0.65f;
+                enemy.SetFacingX(dirToPlayer.x);
+            }
+        }
+
+        private void TickShooter(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (dist > 7.2f)
+            {
+                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            }
+            else if (dist < 4.2f)
+            {
+                MoveAndFace(enemy, -dirToPlayer, enemy.EffectiveMoveSpeed * 0.65f, dt);
+                enemy.FacingDirection = dirToPlayer;
+                enemy.SetFacingX(dirToPlayer.x);
+            }
+            else
+            {
+                enemy.FacingDirection = dirToPlayer;
+                enemy.SetFacingX(dirToPlayer.x);
+            }
+
+            enemy.ShootTimer -= dt;
+            if (enemy.ShootTimer <= 0f)
+            {
+                enemy.ShootTimer = enemy.AttackCooldown;
+                SpawnEnemyBullet(enemy.transform.position, dirToPlayer, enemy.ProjectileSpeed, enemy.ContactDamage * 0.9f);
+            }
+        }
+
+        private void TickBomber(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (enemy.TelegraphTimer > 0f)
+            {
+                enemy.TelegraphTimer -= dt;
+                float blastRadius = enemy.ProjectileSpeed > 0.5f ? enemy.ProjectileSpeed : 2.6f;
+                float pulse = Mathf.PingPong(Time.time * 8f, 1f);
+                enemy.ShowTelegraphCircle(enemy.transform.position, blastRadius, Color.Lerp(new Color(1f, 0.28f, 0.12f, 0.9f), Color.white, pulse * 0.5f));
+                if (enemy.TelegraphTimer <= 0f)
+                {
+                    enemy.HideTelegraph();
+                    Vector3 center = enemy.transform.position;
+                    if ((_player.transform.position - center).sqrMagnitude <= blastRadius * blastRadius)
                     {
-                        enemy.ShootTimer = 1.7f;
-                        FireRadialBullets(enemy.transform.position, 10, 5.8f, enemy.ContactDamage * 0.85f);
+                        _player.ReceiveDamage(enemy.ContactDamage * 2.2f);
                     }
+                    VfxManager.Instance?.SpawnBurst(center, new Color(1f, 0.45f, 0.15f), 14);
+                    enemy.DidExplode = true;
+                    enemy.TakeDamage(999999);
+                }
+                return;
+            }
+
+            MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            if (dist <= 2.1f)
+            {
+                enemy.TelegraphTimer = enemy.AttackCooldown > 0.1f ? enemy.AttackCooldown : 0.85f;
+            }
+        }
+
+        private void TickShieldElite(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (dist > 0.001f)
+            {
+                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            }
+
+            enemy.ShootTimer -= dt;
+            if (enemy.ShootTimer <= 0f)
+            {
+                enemy.ShootTimer = enemy.AttackCooldown;
+                FireRadialBullets(enemy.transform.position, 4, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f);
+            }
+        }
+
+        private void TickBoss(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (dist > 0.001f)
+            {
+                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            }
+
+            enemy.ShootTimer -= dt;
+            if (enemy.ShootTimer <= 0f)
+            {
+                enemy.ShootTimer = enemy.AttackCooldown;
+                FireRadialBullets(enemy.transform.position, 10, enemy.ProjectileSpeed, enemy.ContactDamage * 0.85f);
+            }
+        }
+
+        private void TriggerBomberChainBlast(EnemyAgent deadBomber)
+        {
+            Vector3 center = deadBomber.transform.position;
+            const float radiusSq = 2.8f * 2.8f;
+            int blastDamage = Mathf.RoundToInt(18f + deadBomber.MaxHP * 0.6f);
+            VfxManager.Instance?.SpawnBurst(center, new Color(1f, 0.55f, 0.18f), 14);
+
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent other = _activeEnemies[i];
+                if (other == deadBomber || other.IsDead) continue;
+                if ((other.transform.position - center).sqrMagnitude <= radiusSq)
+                {
+                    other.TakeDamage(blastDamage, center);
                 }
             }
         }
@@ -195,7 +436,7 @@ namespace BizarreBrigade.Gameplay
                 if (p.Timer <= 0f)
                 {
                     if (p.Marker != null) Destroy(p.Marker);
-                    SpawnImmediate(p.Position, p.HP, p.Speed, p.ContactDamage, p.IsBoss, p.BossName, p.CarriesDiamond);
+                    SpawnImmediate(p);
                     _pendingSpawns.RemoveAt(i);
                 }
                 else
@@ -215,23 +456,27 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < count; i++)
             {
                 float angle = (360f / count) * i * Mathf.Deg2Rad;
-                Vector3 dir = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
-                var go = new GameObject("EnemyBullet");
-                go.transform.SetParent(transform);
-                go.transform.position = origin;
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = _enemyBulletSprite;
-                sr.sortingOrder = 6;
-
-                _enemyBullets.Add(new EnemyBullet
-                {
-                    Direction = dir,
-                    Speed = speed,
-                    Damage = dmg,
-                    Life = 3.5f,
-                    View = go
-                });
+                SpawnEnemyBullet(origin, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f), speed, dmg);
             }
+        }
+
+        private void SpawnEnemyBullet(Vector3 origin, Vector3 dir, float speed, float dmg)
+        {
+            var go = new GameObject("EnemyBullet");
+            go.transform.SetParent(transform);
+            go.transform.position = origin;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = _enemyBulletSprite;
+            sr.sortingOrder = 6;
+
+            _enemyBullets.Add(new EnemyBullet
+            {
+                Direction = dir.normalized,
+                Speed = speed,
+                Damage = dmg,
+                Life = 3.5f,
+                View = go
+            });
         }
 
         private void TickEnemyBullets(float dt)
@@ -304,19 +549,28 @@ namespace BizarreBrigade.Gameplay
         {
             EnemyAgent enemy = _activeEnemies[index];
             _activeEnemies.RemoveAt(index);
+            enemy.HideTelegraph();
             if (ActiveBoss == enemy) ActiveBoss = null;
             if (dropLoot && _dropManager != null)
             {
+                if (enemy.Archetype == EnemyArchetype.Bomber && !enemy.DidExplode)
+                {
+                    TriggerBomberChainBlast(enemy);
+                }
+
                 Vector3 pos = enemy.transform.position;
                 VfxManager.Instance?.SpawnBurst(
                     pos,
                     enemy.CarriesDiamond ? new Color(0.25f, 0.85f, 1f) : new Color(0.85f, 0.32f, 0.36f),
                     enemy.IsBoss ? 18 : 7);
-                _dropManager.SpawnCoin(pos, enemy.IsBoss ? 15 : 1);
 
-                if (enemy.CarriesDiamond)
+                int coinDrop = enemy.IsBoss ? 15 : (enemy.Archetype == EnemyArchetype.ShieldElite ? 6 : 1);
+                _dropManager.SpawnCoin(pos, coinDrop);
+
+                int diamondDrop = enemy.BountyDiamonds > 0 ? enemy.BountyDiamonds : (enemy.CarriesDiamond ? 1 : 0);
+                if (diamondDrop > 0)
                 {
-                    _dropManager.SpawnDiamond(pos + new Vector3(0.25f, 0.25f, 0f), 1);
+                    _dropManager.SpawnDiamond(pos + new Vector3(0.25f, 0.25f, 0f), diamondDrop);
                 }
 
                 float luck = _player != null ? _player.Stats.Get(Core.StatType.Luck) : 0f;

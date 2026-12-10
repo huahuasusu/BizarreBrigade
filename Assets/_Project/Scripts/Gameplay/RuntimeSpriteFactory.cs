@@ -9,6 +9,10 @@ namespace BizarreBrigade.Gameplay
         HeroDaiDai,
         HeroCardKing,
         EnemySlime,
+        EnemyCharger,
+        EnemyShooter,
+        EnemyBomber,
+        EnemyShieldElite,
         EnemyBoss,
         CompJungle,
         CompFox,
@@ -798,6 +802,79 @@ namespace BizarreBrigade.Gameplay
                 }, new Dictionary<char, Color>
                 {
                     ['Y'] = new Color(0.96f, 0.78f, 0.26f)
+                }, 14f),
+
+                PixelSpriteKind.EnemyCharger => FromPattern(new[]
+                {
+                    "..YY......YY..",
+                    "...YY....YY...",
+                    "..RRRRRRRRRR..",
+                    ".RRRRRRRRRRRR.",
+                    "RRRWRRRRRRWRRR",
+                    "RRRRRRRRRRRRRR",
+                    ".RRRRDDDDDDRR.",
+                    "..DD......DD.."
+                }, new Dictionary<char, Color>
+                {
+                    ['R'] = new Color(0.92f, 0.24f, 0.18f),
+                    ['D'] = new Color(0.55f, 0.12f, 0.10f),
+                    ['Y'] = new Color(1f, 0.85f, 0.28f),
+                    ['W'] = Color.white
+                }, 14f),
+
+                PixelSpriteKind.EnemyShooter => FromPattern(new[]
+                {
+                    "...PPPPPPPP...",
+                    "..PPPPPPPPPP..",
+                    ".PPPWWWWWWPPP.",
+                    "PPPWWMMMMWWPPP",
+                    "PPPWWMMMMWWPPP",
+                    ".PPPWWWWWWPPP.",
+                    "..PPPPPPPPPP..",
+                    "...PP....PP..."
+                }, new Dictionary<char, Color>
+                {
+                    ['P'] = new Color(0.62f, 0.22f, 0.85f),
+                    ['M'] = new Color(1f, 0.25f, 0.65f),
+                    ['W'] = Color.white
+                }, 14f),
+
+                PixelSpriteKind.EnemyBomber => FromPattern(new[]
+                {
+                    "......YY......",
+                    ".....YOOY.....",
+                    "...KKKKKKKK...",
+                    "..KKKRRRRKKK..",
+                    ".KKRRRRRRRRKK.",
+                    ".KKRRWRRWRRKK.",
+                    "..KKRRRRRRKK..",
+                    "...KKKKKKKK..."
+                }, new Dictionary<char, Color>
+                {
+                    ['K'] = new Color(0.22f, 0.18f, 0.24f),
+                    ['R'] = new Color(0.96f, 0.28f, 0.16f),
+                    ['O'] = new Color(1f, 0.58f, 0.15f),
+                    ['Y'] = new Color(1f, 0.92f, 0.35f),
+                    ['W'] = Color.white
+                }, 14f),
+
+                PixelSpriteKind.EnemyShieldElite => FromPattern(new[]
+                {
+                    "...SSSSSSSS...",
+                    "..SSBBBBBBSS..",
+                    ".SSBBWWWWBBSS.",
+                    "SSBBBCCCCBBBSS",
+                    "SSBBBCCCCBBBSS",
+                    ".SSBBBBBBBBSS.",
+                    ".SSDDDDDDDDSS.",
+                    "..DD......DD.."
+                }, new Dictionary<char, Color>
+                {
+                    ['S'] = new Color(0.76f, 0.84f, 0.94f),
+                    ['B'] = new Color(0.24f, 0.44f, 0.78f),
+                    ['C'] = new Color(0.45f, 0.90f, 1f),
+                    ['D'] = new Color(0.18f, 0.24f, 0.38f),
+                    ['W'] = Color.white
                 }, 14f),
 
                 PixelSpriteKind.ItemGoldTooth => FromPattern(new[]

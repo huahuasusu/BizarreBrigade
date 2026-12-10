@@ -139,7 +139,7 @@ namespace BizarreBrigade.Gameplay
 
         private void DrawConsoleWindow()
         {
-            GUILayout.BeginArea(new Rect(14, 132, 410, 560), "QA / SDET Debug Console ([F1] 隐藏)", _boxStyle);
+            GUILayout.BeginArea(new Rect(14, 132, 410, 600), "QA / SDET Debug Console ([F1] 隐藏)", _boxStyle);
 
             GUILayout.Space(6);
             float monoMb = Profiler.GetMonoUsedSizeLong() / (1024f * 1024f);
@@ -192,6 +192,13 @@ namespace BizarreBrigade.Gameplay
             if (GUILayout.Button("压测 250 怪", _buttonStyle, GUILayout.Height(32))) SpawnBatch(250);
             GUILayout.EndHorizontal();
 
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("冲锋怪", _buttonStyle, GUILayout.Height(26))) SpawnArchetype("enemy_charger");
+            if (GUILayout.Button("射手", _buttonStyle, GUILayout.Height(26))) SpawnArchetype("enemy_shooter");
+            if (GUILayout.Button("自爆虫", _buttonStyle, GUILayout.Height(26))) SpawnArchetype("enemy_bomber");
+            if (GUILayout.Button("盾卫精英", _buttonStyle, GUILayout.Height(26))) SpawnArchetype("enemy_shield_elite");
+            GUILayout.EndHorizontal();
+
             if (GUILayout.Button("一键清屏 (Clear Enemies)", _buttonStyle, GUILayout.Height(30)))
                 enemyManager?.ClearAll(dropLoot: false);
 
@@ -241,6 +248,14 @@ namespace BizarreBrigade.Gameplay
             {
                 if (!enemyManager.TrySpawnAroundPlayer()) break;
             }
+        }
+
+        private void SpawnArchetype(string enemyId)
+        {
+            if (enemyManager == null) return;
+            int wave = gameManager != null ? gameManager.StateMachine.CurrentWave : 1;
+            var cfg = ConfigDatabase.GetOrLoadDefault().GetEnemy(enemyId);
+            if (cfg != null) enemyManager.SpawnFromConfig(cfg, wave);
         }
     }
 }
