@@ -572,8 +572,8 @@ namespace BizarreBrigade.Gameplay
             if (_enemyManager == null || CombatClock == null) return false;
             if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.9f)) return false;
             float btDuration = 1.45f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
-            // Slow down player & companions (0.42x) along with enemies (0.16x) so the full dodge action is clearly readable
-            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.16f, cooldown: 1.45f, playerScale: 0.42f)) return false;
+            // Slow down player & companions (0.25x) along with enemies (0.08x) so the full dodge action is clearly readable
+            if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.08f, cooldown: 1.45f, playerScale: 0.25f)) return false;
 
             // Only successful Extreme Evasion opens the time-limited Dodge Counter window
             _dodgeCounterTimer = btDuration;
@@ -633,7 +633,7 @@ namespace BizarreBrigade.Gameplay
             _enemyManager.ApplyDaze(parried, Mathf.Max(4f, dazeAmount * 0.25f));
 
             CombatClock?.TriggerHitstop(0.035f);
-            CombatClock?.StartParrySlow(duration: 2.20f, enemyScale: 0.12f, playerScale: 0.36f);
+            CombatClock?.StartParrySlow(duration: 2.60f, enemyScale: 0.06f, playerScale: 0.22f);
             OnScreenFlashRequested?.Invoke(new Color(1f, 0.92f, 0.45f, 0.24f), 0.08f);
             AudioManager.Instance?.Play(SfxKind.ParryClash, 0.45f);
             UpdateFacing(pushDir.x);

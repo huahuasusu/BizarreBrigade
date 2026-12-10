@@ -17,14 +17,13 @@ namespace BizarreBrigade.Gameplay
         private static readonly int DistortId = Shader.PropertyToID("_Distort");
 
         private const float ExpandDuration = 0.18f;
-        private const float RetractWindow = 0.24f;
+        private const float FadeOutWindow = 0.14f;
 
         private Camera _cam;
         private Material _mat;
         private Transform _playerTransform;
         private ActionCombatClock _clock;
 
-        private float _totalBulletDuration = 1.2f;
         private float _activeElapsed;
         private bool _wasActiveLastFrame;
         private float _currentRadius;
@@ -80,7 +79,6 @@ namespace BizarreBrigade.Gameplay
             if (active && !_wasActiveLastFrame)
             {
                 _activeElapsed = 0f;
-                _totalBulletDuration = Mathf.Max(0.45f, _clock.BulletTimeRemaining);
             }
             _wasActiveLastFrame = active;
 
@@ -92,32 +90,24 @@ namespace BizarreBrigade.Gameplay
                 _activeElapsed += Time.unscaledDeltaTime;
                 float remaining = _clock.BulletTimeRemaining;
 
-                float normalizedProgress;
                 if (_activeElapsed < ExpandDuration)
                 {
-                    // Fast cubic-out expansion from player out across entire screen
                     float t = Mathf.Clamp01(_activeElapsed / ExpandDuration);
-                    normalizedProgress = 1f - Mathf.Pow(1f - t, 3f);
-                }
-                else if (remaining < RetractWindow)
-                {
-                    // Rapid inward contraction from screen corners back into the player
-                    float t = Mathf.Clamp01(remaining / RetractWindow);
-                    normalizedProgress = t * t;
+                    float expandProgress = 1f - Mathf.Pow(1f - t, 3f);
+                    _currentRadius = maxCornerRadius * expandProgress;
+                    _currentIntensity = Mathf.Clamp01(expandProgress * 1.4f);
                 }
                 else
                 {
-                    normalizedProgress = 1f;
+                    _currentRadius = maxCornerRadius;
+                    _currentIntensity = remaining < FadeOutWindow ? Mathf.Clamp01(remaining / FadeOutWindow) : 1f;
                 }
-
-                _currentRadius = maxCornerRadius * normalizedProgress;
-                _currentIntensity = Mathf.Clamp01(normalizedProgress * 1.4f);
             }
-            else if (_currentRadius > 0.005f)
+            else if (_currentIntensity > 0.005f)
             {
-                // Smoothly retract grayscale from screen corners back into the player (both on natural end & early dodge counter)
-                _currentRadius = Mathf.MoveTowards(_currentRadius, 0f, maxCornerRadius * Time.unscaledDeltaTime * 4.6f);
-                _currentIntensity = Mathf.Clamp01(_currentRadius / (maxCornerRadius * 0.28f));
+                // Clean fade-out in place instead of shrinking circle returning inward
+                _currentRadius = maxCornerRadius;
+                _currentIntensity = Mathf.MoveTowards(_currentIntensity, 0f, Time.unscaledDeltaTime * 9.0f);
             }
             else
             {

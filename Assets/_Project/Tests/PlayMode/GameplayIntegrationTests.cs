@@ -558,10 +558,10 @@ namespace BizarreBrigade.Tests.PlayMode
 
             Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
             Assert.IsTrue(clock.IsBulletTimeActive);
-            Assert.AreEqual(0.16f, clock.EnemyTimeScale, 0.001f);
+            Assert.AreEqual(0.08f, clock.EnemyTimeScale, 0.001f);
             clock.Step(0.02f, out float btPlayerDt, out float btEnemyDt);
-            Assert.AreEqual(0.02f * 0.42f, btPlayerDt, 0.0005f);
-            Assert.AreEqual(0.02f * 0.16f, btEnemyDt, 0.0005f);
+            Assert.AreEqual(0.02f * 0.25f, btPlayerDt, 0.0005f);
+            Assert.AreEqual(0.02f * 0.08f, btEnemyDt, 0.0005f);
             Assert.IsTrue(player.HasCounterShotReady);
             Assert.IsTrue(player.IsExtremeDodgeCounterReady);
 
