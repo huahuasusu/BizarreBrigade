@@ -29,7 +29,9 @@ namespace BizarreBrigade.Gameplay
         private string _benchSummary = "尚未运行 250 怪性能基线";
         private GUIStyle _labelStyle;
         private GUIStyle _buttonStyle;
+        private GUIStyle _activeButtonStyle;
         private GUIStyle _boxStyle;
+        private Vector2 _scrollPos;
 
         private void Update()
         {
@@ -114,15 +116,11 @@ namespace BizarreBrigade.Gameplay
             var t = ProceduralUITheme.Instance;
             _labelStyle = new GUIStyle(t.SmallStyle) { fontSize = 14, wordWrap = true };
             _buttonStyle = t.ButtonStyle;
+            _activeButtonStyle = t.TabActiveStyle;
             _boxStyle = new GUIStyle(t.ModalStyle)
             {
-                font = t.UIFont,
-                fontSize = 15,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.UpperCenter,
-                padding = new RectOffset(14, 14, 28, 12)
+                padding = new RectOffset(14, 14, 12, 12)
             };
-            _boxStyle.normal.textColor = new Color(0.75f, 0.92f, 1f);
         }
 
         private void OnGUI()
@@ -136,7 +134,7 @@ namespace BizarreBrigade.Gameplay
 
             if (_isOpen)
             {
-                DrawConsoleWindow();
+                DrawConsoleWindow(vh);
             }
             else if (GUI.Button(new Rect(14, vh - 46, 224, 32), $"[F1] QA 控制台 (FPS:{_fpsSmooth:F0})", _buttonStyle))
             {
@@ -146,11 +144,25 @@ namespace BizarreBrigade.Gameplay
             GUI.matrix = prevMatrix;
         }
 
-        private void DrawConsoleWindow()
+        private void DrawConsoleWindow(float vh)
         {
-            GUILayout.BeginArea(new Rect(14, 152, 420, 560), "QA / SDET Console ([F1] 隐藏)", _boxStyle);
+            float winY = 166f;
+            float winH = Mathf.Clamp(vh - winY - 16f, 260f, 520f);
+            Rect winRect = new Rect(14, winY, 412, winH);
+            ProceduralUITheme.Instance.DrawPanel(winRect, _boxStyle);
 
+            GUILayout.BeginArea(new Rect(winRect.x + 14, winRect.y + 10, winRect.width - 28, winRect.height - 20));
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("QA / SDET Console", ProceduralUITheme.Instance.SubTitleStyle, GUILayout.Height(26));
+            if (GUILayout.Button("收起 [F1]", _buttonStyle, GUILayout.Width(84), GUILayout.Height(26)))
+            {
+                _isOpen = false;
+            }
+            GUILayout.EndHorizontal();
             GUILayout.Space(6);
+
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos);
             float monoMb = Profiler.GetMonoUsedSizeLong() / (1024f * 1024f);
             float totalMb = Profiler.GetTotalAllocatedMemoryLong() / (1024f * 1024f);
             if (gameManager != null)
@@ -174,16 +186,24 @@ namespace BizarreBrigade.Gameplay
                 enemyManager?.TrySpawnAroundPlayer(hp: 20, speed: 2.2f, contactDmg: 3f, immediate: true, forceDiamond: true);
             GUILayout.EndHorizontal();
 
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
             if (gameManager != null)
             {
-                string bmState = gameManager.ForceNextBlackMarket ? "[已开启]" : "[默认关闭]";
-                gameManager.ForceNextBlackMarket = GUILayout.Toggle(gameManager.ForceNextBlackMarket, $" 下次商店必出黑市 {bmState}", _labelStyle);
+                string bmState = gameManager.ForceNextBlackMarket ? "已开启" : "关闭";
+                if (GUILayout.Button($"下次黑市: {bmState}", gameManager.ForceNextBlackMarket ? _activeButtonStyle : _buttonStyle, GUILayout.Height(28)))
+                    gameManager.ForceNextBlackMarket = !gameManager.ForceNextBlackMarket;
             }
+            if (player != null)
+            {
+                string godState = player.GodMode ? "已开启" : "关闭";
+                if (GUILayout.Button($"无敌模式: {godState}", player.GodMode ? _activeButtonStyle : _buttonStyle, GUILayout.Height(28)))
+                    player.GodMode = !player.GodMode;
+            }
+            GUILayout.EndHorizontal();
 
             if (player != null)
             {
-                string godState = player.GodMode ? "[已开启]" : "[默认关闭]";
-                player.GodMode = GUILayout.Toggle(player.GodMode, $" 无敌模式 {godState}", _labelStyle);
                 if (GUILayout.Button("回满血 (Heal Full HP)", _buttonStyle, GUILayout.Height(30)))
                     player.Heal(9999);
             }
@@ -196,9 +216,9 @@ namespace BizarreBrigade.Gameplay
 
             GUILayout.Space(4);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("刷 10 只怪", _buttonStyle, GUILayout.Height(32))) SpawnBatch(10);
-            if (GUILayout.Button("刷 50 只怪", _buttonStyle, GUILayout.Height(32))) SpawnBatch(50);
-            if (GUILayout.Button("压测 250 怪", _buttonStyle, GUILayout.Height(32))) SpawnBatch(250);
+            if (GUILayout.Button("刷 10 只怪", _buttonStyle, GUILayout.Height(30))) SpawnBatch(10);
+            if (GUILayout.Button("刷 50 只怪", _buttonStyle, GUILayout.Height(30))) SpawnBatch(50);
+            if (GUILayout.Button("压测 250 怪", _buttonStyle, GUILayout.Height(30))) SpawnBatch(250);
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -247,6 +267,7 @@ namespace BizarreBrigade.Gameplay
                 }
             }
 
+            GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
 

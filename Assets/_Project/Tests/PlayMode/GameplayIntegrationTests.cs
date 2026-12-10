@@ -307,5 +307,58 @@ namespace BizarreBrigade.Tests.PlayMode
             Object.Destroy(root);
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator CompanionAI_MultiPersonalityAndSeparation_SpreadAndStayInBounds()
+        {
+            var root = new GameObject("TestCompanionAIRoot");
+            var player = root.AddComponent<PlayerController>();
+            var dropMgr = root.AddComponent<DropManager>();
+            var enemyMgr = root.AddComponent<EnemyManager>();
+            var projMgr = root.AddComponent<ProjectileManager>();
+            var compMgr = root.AddComponent<CompanionManager>();
+
+            var shop = new ShopLogic(initialGold: 0);
+            dropMgr.Initialize(player, shop);
+            enemyMgr.Initialize(player, dropMgr);
+            projMgr.Initialize(enemyMgr);
+            player.Initialize(enemyMgr, projMgr, dropMgr);
+            compMgr.Initialize(player, enemyMgr, projMgr, dropMgr);
+            player.ApplyCharacter("AGong");
+
+            compMgr.SpawnStarterCompanion("comp_primitive");
+            compMgr.SpawnStarterCompanion("comp_fox");
+            compMgr.SpawnStarterCompanion("comp_cat");
+            compMgr.SpawnStarterCompanion("bm_assassin");
+
+            // Force start at same coordinate to verify separation solver spreads them out cleanly
+            for (int i = 0; i < compMgr.Companions.Count; i++)
+            {
+                compMgr.Companions[i].ViewObject.transform.position = Vector3.zero;
+            }
+            enemyMgr.TrySpawnAroundPlayer(hp: 200, speed: 0f, contactDmg: 0f, immediate: true);
+
+            yield return null;
+            for (int f = 0; f < 60; f++)
+            {
+                compMgr.Tick(0.033f);
+            }
+
+            for (int i = 0; i < compMgr.Companions.Count; i++)
+            {
+                Vector3 p = compMgr.Companions[i].ViewObject.transform.position;
+                Assert.LessOrEqual(Mathf.Abs(p.x), ArenaBounds.PlayableHalfX + 0.01f);
+                Assert.LessOrEqual(Mathf.Abs(p.y), ArenaBounds.PlayableHalfY + 0.01f);
+                for (int j = i + 1; j < compMgr.Companions.Count; j++)
+                {
+                    float dist = Vector3.Distance(p, compMgr.Companions[j].ViewObject.transform.position);
+                    Assert.Greater(dist, 0.25f, $"Companions {i} and {j} clumped together at dist {dist:F2}");
+                }
+            }
+
+            enemyMgr.ClearAll(dropLoot: false);
+            Object.Destroy(root);
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }

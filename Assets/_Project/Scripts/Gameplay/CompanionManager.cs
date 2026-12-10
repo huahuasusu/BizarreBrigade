@@ -71,19 +71,38 @@ namespace BizarreBrigade.Gameplay
         }
     }
 
+    public enum CompanionWanderStyle
+    {
+        MeleeCharger,
+        RangedOrbiter,
+        ErraticFlutter,
+        LootScavenger,
+        OrbitBodyguard
+    }
+
     public sealed class CompanionInstance
     {
         public ShopCatalogEntry Config { get; }
         public GameObject ViewObject { get; }
+        public SpriteRenderer Renderer { get; }
         public float CooldownTimer { get; set; }
         public Vector3 Velocity { get; set; }
+        public Vector3 SmoothVelocity { get; set; }
         public float BumpActiveTimer { get; set; }
         public float LaunchEffectTimer { get; set; }
         public float LaunchAngleDeg { get; set; }
         public Vector3 WorldWanderTarget { get; set; }
         public float WanderTimer { get; set; }
+        public float PauseTimer { get; set; }
+        public float DashBurstTimer { get; set; }
         public float OutOfRangeTimer { get; set; }
         public float SpecialTimer { get; set; }
+        public float NoiseSeed { get; set; }
+        public int StrafeSign { get; set; }
+        public float OrbitAngle { get; set; }
+        public float OrbitRadius { get; set; }
+        public float AnimPhase { get; set; }
+        public CompanionWanderStyle WanderStyle { get; set; }
         public bool IsReturning { get; set; }
         public readonly HashSet<int> BumpHitEnemies = new HashSet<int>();
         public readonly List<BoundModuleInstance> BoundModules = new List<BoundModuleInstance>();
@@ -92,7 +111,26 @@ namespace BizarreBrigade.Gameplay
         {
             Config = config;
             ViewObject = viewObject;
+            Renderer = viewObject.GetComponent<SpriteRenderer>();
             WorldWanderTarget = viewObject.transform.position;
+            NoiseSeed = UnityEngine.Random.Range(0f, 100f);
+            StrafeSign = UnityEngine.Random.value > 0.5f ? 1 : -1;
+            OrbitAngle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            OrbitRadius = UnityEngine.Random.Range(2.1f, 4.4f);
+            AnimPhase = UnityEngine.Random.Range(0f, 6.28f);
+            WanderStyle = ResolveStyle(config);
+        }
+
+        private static CompanionWanderStyle ResolveStyle(ShopCatalogEntry cfg)
+        {
+            if (cfg == null) return CompanionWanderStyle.RangedOrbiter;
+            if (cfg.BaseCooldown >= 50f || cfg.Id == "comp_cat" || cfg.Id == "comp_tv")
+                return CompanionWanderStyle.LootScavenger;
+            if (cfg.Id == "bm_assassin" || cfg.Id == "bm_abyss_eye")
+                return CompanionWanderStyle.ErraticFlutter;
+            if (!cfg.IsRanged)
+                return UnityEngine.Random.value > 0.35f ? CompanionWanderStyle.MeleeCharger : CompanionWanderStyle.OrbitBodyguard;
+            return UnityEngine.Random.value > 0.25f ? CompanionWanderStyle.RangedOrbiter : CompanionWanderStyle.ErraticFlutter;
         }
     }
 
@@ -676,7 +714,7 @@ namespace BizarreBrigade.Gameplay
             Vector3 toPlayer = playerPos - current;
             float distFromPlayer = toPlayer.magnitude;
 
-            // Soft leash: if outside player's view/range for > 0.9s, briskly return into range
+            // 1. Soft leash: if outside player's view/range for > 0.9s, briskly return to a randomized pocket near player
             const float leashRadius = 6.8f;
             if (distFromPlayer > leashRadius)
             {
@@ -689,7 +727,7 @@ namespace BizarreBrigade.Gameplay
             else
             {
                 comp.OutOfRangeTimer = 0f;
-                if (comp.IsReturning && distFromPlayer <= 4.0f)
+                if (comp.IsReturning && distFromPlayer <= 3.6f)
                 {
                     comp.IsReturning = false;
                 }
@@ -697,68 +735,184 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.IsReturning)
             {
-                Vector3 dirBack = distFromPlayer > 0.01f ? toPlayer / distFromPlayer : Vector3.zero;
-                current += dirBack * (11.0f * dt);
+                Vector2 offset = new Vector2(Mathf.Cos(comp.OrbitAngle), Mathf.Sin(comp.OrbitAngle)) * 2.2f;
+                Vector3 returnSpot = playerPos + (Vector3)offset;
+                Vector3 toReturn = returnSpot - current;
+                Vector3 dirBack = toReturn.sqrMagnitude > 0.01f ? toReturn.normalized : Vector3.zero;
+                comp.SmoothVelocity = Vector3.Lerp(comp.SmoothVelocity, dirBack * 10.5f, 1f - Mathf.Exp(-8f * dt));
+                current += comp.SmoothVelocity * dt;
                 comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(current);
+                UpdateCompanionWalkVisuals(comp, dt, isMoving: true);
                 return;
             }
 
-            comp.WanderTimer -= dt;
-            if (comp.WanderTimer <= 0f || (comp.WorldWanderTarget - current).sqrMagnitude < 0.35f)
+            // 2. Occasional playful idle pause & wiggle
+            if (comp.PauseTimer > 0f)
             {
-                comp.WanderTimer = UnityEngine.Random.Range(1.5f, 3.2f);
-                Vector2 randomSpot = (Vector2)playerPos + UnityEngine.Random.insideUnitCircle * 6.0f;
+                comp.PauseTimer -= dt;
+                comp.SmoothVelocity = Vector3.Lerp(comp.SmoothVelocity, Vector3.zero, 1f - Mathf.Exp(-10f * dt));
+                current += comp.SmoothVelocity * dt;
+                comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(current);
+                UpdateCompanionWalkVisuals(comp, dt, isMoving: false);
+                return;
+            }
+
+            // 3. Re-roll randomized wander destination & personality cadence
+            comp.WanderTimer -= dt;
+            if (comp.WanderTimer <= 0f || (comp.WorldWanderTarget - current).sqrMagnitude < 0.30f)
+            {
+                bool shouldPause = comp.WanderStyle == CompanionWanderStyle.LootScavenger
+                    ? UnityEngine.Random.value < 0.45f
+                    : UnityEngine.Random.value < 0.22f;
+                if (shouldPause)
+                {
+                    comp.PauseTimer = UnityEngine.Random.Range(0.28f, 0.72f);
+                }
+
+                if (UnityEngine.Random.value < 0.40f)
+                {
+                    comp.StrafeSign = -comp.StrafeSign;
+                }
+                comp.OrbitRadius = Mathf.Clamp(comp.OrbitRadius + UnityEngine.Random.Range(-0.9f, 0.9f), 1.8f, 5.4f);
+
+                comp.WanderTimer = comp.WanderStyle == CompanionWanderStyle.ErraticFlutter
+                    ? UnityEngine.Random.Range(0.75f, 1.65f)
+                    : UnityEngine.Random.Range(1.30f, 2.85f);
+
+                float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float rad = UnityEngine.Random.Range(1.4f, 6.0f);
+                Vector2 randomSpot = (Vector2)playerPos + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * rad;
                 comp.WorldWanderTarget = ArenaBounds.ClampPlayable(new Vector3(randomSpot.x, randomSpot.y, 0f));
             }
 
-            Vector3 desiredDir = (comp.WorldWanderTarget - current).normalized;
-            float moveSpeed = 2.4f;
+            Vector3 desiredDir = (comp.WorldWanderTarget - current).sqrMagnitude > 0.02f
+                ? (comp.WorldWanderTarget - current).normalized
+                : Vector3.zero;
+            float moveSpeed = 2.6f;
 
-            if (_enemyManager != null && comp.Config.BaseCooldown < 50f)
+            // Add organic sinusoidal curve drift so wandering paths weave smoothly
+            if (desiredDir.sqrMagnitude > 0.01f)
             {
-                EnemyAgent nearest = _enemyManager.FindNearestEnemy(current, range * 1.4f);
-                if (nearest != null)
-                {
-                    Vector3 toEnemy = nearest.transform.position - current;
-                    float dist = toEnemy.magnitude;
-                    if (!comp.Config.IsRanged)
-                    {
-                        // Melee: aggressively chase enemy
-                        desiredDir = dist > 0.1f ? toEnemy / dist : Vector3.zero;
-                        moveSpeed = 4.6f;
+                Vector3 perp = new Vector3(-desiredDir.y, desiredDir.x, 0f);
+                float drift = Mathf.Sin(Time.time * 2.4f + comp.NoiseSeed) * 0.48f;
+                desiredDir = (desiredDir + perp * drift).normalized;
+            }
 
-                        // Signature trait: Shadow Assassin blinks closer on cooldown
-                        if (comp.Config.Id == "bm_assassin" && dist > 2.2f && dist < 6.5f)
-                        {
-                            comp.SpecialTimer -= dt;
-                            if (comp.SpecialTimer <= 0f)
-                            {
-                                comp.SpecialTimer = 3.2f;
-                                VfxManager.Instance?.SpawnBurst(current, new Color(0.55f, 0.22f, 0.85f), 5);
-                                current = nearest.transform.position - desiredDir * 1.1f;
-                                VfxManager.Instance?.SpawnBurst(current, new Color(0.55f, 0.22f, 0.85f), 5);
-                            }
-                        }
-                    }
-                    else
+            // 4. Personality-driven combat / patrol behavior
+            EnemyAgent nearest = (_enemyManager != null && comp.Config.BaseCooldown < 50f)
+                ? _enemyManager.FindNearestEnemy(current, range * 1.45f)
+                : null;
+
+            if (comp.WanderStyle == CompanionWanderStyle.OrbitBodyguard)
+            {
+                comp.OrbitAngle += comp.StrafeSign * dt * (1.35f + 0.45f * Mathf.Sin(Time.time + comp.NoiseSeed));
+                Vector3 orbitTarget = playerPos + new Vector3(Mathf.Cos(comp.OrbitAngle), Mathf.Sin(comp.OrbitAngle) * 0.78f, 0f) * comp.OrbitRadius;
+                if (nearest != null && (nearest.transform.position - current).sqrMagnitude < 9f)
+                {
+                    orbitTarget = Vector3.Lerp(orbitTarget, nearest.transform.position, 0.40f);
+                }
+                Vector3 toOrbit = orbitTarget - current;
+                desiredDir = toOrbit.sqrMagnitude > 0.04f ? toOrbit.normalized : Vector3.zero;
+                moveSpeed = 3.8f;
+            }
+            else if (comp.WanderStyle == CompanionWanderStyle.LootScavenger)
+            {
+                EnemyAgent threat = _enemyManager != null ? _enemyManager.FindNearestEnemy(current, 2.4f) : null;
+                if (threat != null)
+                {
+                    Vector3 away = current - threat.transform.position;
+                    if (away.sqrMagnitude > 0.01f)
                     {
-                        // Ranged: kite at mid-range (back away if too close, approach if too far)
-                        if (dist < 3.2f && dist > 0.05f)
+                        desiredDir = (away.normalized * 0.7f + desiredDir * 0.3f).normalized;
+                        moveSpeed = 3.9f;
+                    }
+                }
+                else
+                {
+                    moveSpeed = 2.7f + 0.6f * Mathf.Sin(Time.time * 1.9f + comp.NoiseSeed);
+                }
+            }
+            else if (nearest != null)
+            {
+                Vector3 toEnemy = nearest.transform.position - current;
+                float dist = toEnemy.magnitude;
+                Vector3 enemyDir = dist > 0.05f ? toEnemy / dist : Vector3.right;
+                Vector3 tangent = new Vector3(-enemyDir.y, enemyDir.x, 0f) * comp.StrafeSign;
+
+                if (!comp.Config.IsRanged || comp.WanderStyle == CompanionWanderStyle.MeleeCharger)
+                {
+                    // Flank curve approach + random periodic dash burst
+                    comp.DashBurstTimer -= dt;
+                    if (comp.DashBurstTimer < -1.8f && dist > 1.8f && dist < 5.5f)
+                    {
+                        comp.DashBurstTimer = 0.28f;
+                    }
+                    float flankWeight = dist > 1.8f ? 0.36f : 0.10f;
+                    desiredDir = (enemyDir + tangent * flankWeight).normalized;
+                    moveSpeed = comp.DashBurstTimer > 0f ? 6.8f : 4.5f;
+
+                    if (comp.Config.Id == "bm_assassin" && dist > 2.2f && dist < 6.5f)
+                    {
+                        comp.SpecialTimer -= dt;
+                        if (comp.SpecialTimer <= 0f)
                         {
-                            desiredDir = -toEnemy / dist;
-                            moveSpeed = 3.6f;
-                        }
-                        else if (dist > 6.5f)
-                        {
-                            desiredDir = toEnemy / dist;
-                            moveSpeed = 3.2f;
+                            comp.SpecialTimer = 3.2f;
+                            VfxManager.Instance?.SpawnBurst(current, new Color(0.55f, 0.22f, 0.85f), 5);
+                            current = nearest.transform.position - enemyDir * 1.1f + tangent * 0.45f;
+                            VfxManager.Instance?.SpawnBurst(current, new Color(0.55f, 0.22f, 0.85f), 5);
                         }
                     }
                 }
+                else if (comp.WanderStyle == CompanionWanderStyle.ErraticFlutter)
+                {
+                    // Dual-wave erratic zig-zag strafing around target
+                    float radial = dist < 2.8f ? -0.65f : (dist > 5.8f ? 0.65f : 0.1f);
+                    float zig = Mathf.Sin(Time.time * 5.2f + comp.NoiseSeed);
+                    desiredDir = (enemyDir * radial + tangent * (0.85f + 0.35f * zig)).normalized;
+                    moveSpeed = 4.2f;
+                }
+                else
+                {
+                    // RangedOrbiter: lively strafing circle while maintaining mid-range kite distance
+                    float radial = dist < 3.0f ? -0.8f : (dist > 6.2f ? 0.8f : Mathf.Sin(Time.time * 1.7f + comp.NoiseSeed) * 0.22f);
+                    desiredDir = (enemyDir * radial + tangent * 0.72f).normalized;
+                    moveSpeed = 3.5f;
+                }
             }
 
-            current += desiredDir * (moveSpeed * dt);
+            // 5. Boids companion-to-companion separation so companions never overlap into a clump
+            Vector3 separation = Vector3.zero;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var other = _companions[i];
+                if (other == comp || other.ViewObject == null) continue;
+                Vector3 diff = current - other.ViewObject.transform.position;
+                float dSq = diff.sqrMagnitude;
+                if (dSq > 0.0001f && dSq < 0.90f)
+                {
+                    float d = Mathf.Sqrt(dSq);
+                    separation += (diff / d) * (1.0f - d / 0.95f);
+                }
+            }
+
+            Vector3 targetVel = desiredDir * moveSpeed + separation * 2.8f;
+            comp.SmoothVelocity = Vector3.Lerp(comp.SmoothVelocity, targetVel, 1f - Mathf.Exp(-7.5f * dt));
+            current += comp.SmoothVelocity * dt;
             comp.ViewObject.transform.position = ArenaBounds.ClampPlayable(current);
+            UpdateCompanionWalkVisuals(comp, dt, comp.SmoothVelocity.sqrMagnitude > 0.25f);
+        }
+
+        private static void UpdateCompanionWalkVisuals(CompanionInstance comp, float dt, bool isMoving)
+        {
+            if (comp.ViewObject == null) return;
+            comp.AnimPhase += dt * (isMoving ? 10.5f : 3.2f);
+            float bounce = Mathf.Sin(comp.AnimPhase) * (isMoving ? 0.065f : 0.025f);
+            comp.ViewObject.transform.localScale = new Vector3(1f - bounce * 0.7f, 1f + bounce, 1f);
+
+            if (comp.Renderer != null && Mathf.Abs(comp.SmoothVelocity.x) > 0.25f)
+            {
+                comp.Renderer.flipX = comp.SmoothVelocity.x < 0f;
+            }
         }
 
         private void TickAutonomousAttack(CompanionInstance comp, float range, float brigadeAspd, float dt)
