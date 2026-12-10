@@ -749,9 +749,10 @@ namespace BizarreBrigade.Tests.PlayMode
             var dropMgr = root.AddComponent<DropManager>();
             var clock = new ActionCombatClock();
 
-            enemyMgr.Initialize(player, dropMgr);
+            enemyMgr.Initialize(player, dropMgr, projMgr);
+            projMgr.Initialize(enemyMgr);
             player.CombatClock = clock;
-            player.Initialize(enemyMgr, projMgr, dropMgr, ConfigDatabase.CreateDefault());
+            player.Initialize(enemyMgr, projMgr, dropMgr);
             player.ApplyCharacter("AGong");
 
             // Red threat triggers Extreme Evasion -> counter window active
