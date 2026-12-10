@@ -1122,30 +1122,68 @@ namespace BizarreBrigade.Gameplay
 
         private void HandlePlayerParrySuccess(EnemyAgent parriedTarget)
         {
-            if (_companions.Count == 0 || parriedTarget == null || parriedTarget.IsDead) return;
+            if (_companions.Count == 0 || parriedTarget == null || parriedTarget.IsDead || _player == null) return;
 
-            int launched = 0;
+            Vector3 playerPos = _player.transform.position;
             Vector3 targetPos = parriedTarget.transform.position;
-            for (int i = 0; i < _companions.Count && launched < 2; i++)
+            Vector3 clashDir = (targetPos - playerPos).sqrMagnitude > 0.01f
+                ? (targetPos - playerPos).normalized
+                : Vector3.right;
+            Vector3 flankPerp = new Vector3(-clashDir.y, clashDir.x, 0f);
+
+            // Pick closest 1~2 active companions and warp-gather them to flank player before hyper-launching
+            var candidates = new List<CompanionInstance>(_companions);
+            candidates.Sort((a, b) =>
             {
-                var comp = _companions[i];
+                float da = a.ViewObject != null ? (a.ViewObject.transform.position - playerPos).sqrMagnitude : float.MaxValue;
+                float db = b.ViewObject != null ? (b.ViewObject.transform.position - playerPos).sqrMagnitude : float.MaxValue;
+                return da.CompareTo(db);
+            });
+
+            int maxAssist = Mathf.Min(2, candidates.Count);
+            for (int i = 0; i < maxAssist; i++)
+            {
+                var comp = candidates[i];
                 if (comp.ViewObject == null) continue;
-                Vector3 toTarget = targetPos - comp.ViewObject.transform.position;
-                Vector3 dir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : Vector3.right;
-                // Hyper-speed 1.25x assist launch bypassing normal bump cooldown
-                comp.Velocity = dir * (23.5f * 1.25f);
-                comp.BumpActiveTimer = 0.72f;
+
+                Vector3 oldPos = comp.ViewObject.transform.position;
+                VfxManager.Instance?.SpawnDodgeAfterimage(
+                    comp.Renderer != null ? comp.Renderer.sprite : null,
+                    oldPos,
+                    comp.ViewObject.transform.localScale,
+                    comp.Renderer != null && comp.Renderer.flipX,
+                    new Color(1f, 0.88f, 0.28f, 0.65f),
+                    0.24f);
+                VfxManager.Instance?.SpawnBurst(oldPos, new Color(1f, 0.86f, 0.24f), 6);
+
+                // Snap-gather right in front/flank of player like a ZZZ defensive assist switch-in
+                float sideOffset = maxAssist == 1 ? 0f : (i == 0 ? 0.62f : -0.62f);
+                Vector3 assistPos = ArenaBounds.ClampPlayable(playerPos + clashDir * 0.55f + flankPerp * sideOffset);
+                comp.ViewObject.transform.position = assistPos;
+
+                Vector3 toTarget = targetPos - assistPos;
+                Vector3 dir = toTarget.sqrMagnitude > 0.01f ? toTarget.normalized : clashDir;
+
+                comp.Velocity = dir * (23.5f * 1.30f);
+                comp.BumpActiveTimer = 0.75f;
                 comp.LaunchEffectTimer = 0f;
                 comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 comp.BumpHitEnemies.Clear();
-                comp.ViewObject.transform.localScale = new Vector3(1.42f, 1.42f, 1f) * comp.BaseScaleFactor;
-                VfxManager.Instance?.SpawnDodgeAfterimage(comp.Renderer != null ? comp.Renderer.sprite : null, comp.ViewObject.transform.position, comp.ViewObject.transform.localScale, comp.Renderer != null && comp.Renderer.flipX, new Color(1f, 0.88f, 0.28f, 0.65f), 0.25f);
-                VfxManager.Instance?.SpawnBurst(comp.ViewObject.transform.position, new Color(1f, 0.86f, 0.24f), 8);
-                if (launched == 0)
+                comp.ViewObject.transform.localScale = new Vector3(1.45f, 1.45f, 1f) * comp.BaseScaleFactor;
+                if (comp.Renderer != null && Mathf.Abs(dir.x) > 0.05f) comp.Renderer.flipX = dir.x < 0f;
+
+                VfxManager.Instance?.SpawnDodgeAfterimage(
+                    comp.Renderer != null ? comp.Renderer.sprite : null,
+                    assistPos,
+                    comp.ViewObject.transform.localScale,
+                    comp.Renderer != null && comp.Renderer.flipX,
+                    new Color(1f, 0.94f, 0.55f, 0.72f),
+                    0.22f);
+                VfxManager.Instance?.SpawnShockwaveRing(assistPos, new Color(1f, 0.88f, 0.26f, 0.85f), 0.25f, 1.9f, 0.20f);
+                if (i == 0)
                 {
-                    FloatingTextManager.Instance?.SpawnText(comp.ViewObject.transform.position + Vector3.up * 0.6f, "支援突袭!", new Color(1f, 0.88f, 0.25f), isBig: false);
+                    FloatingTextManager.Instance?.SpawnText(assistPos + Vector3.up * 0.65f, "闪现支援!", new Color(1f, 0.88f, 0.25f), isBig: false);
                 }
-                launched++;
             }
         }
 

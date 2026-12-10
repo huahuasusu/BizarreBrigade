@@ -354,24 +354,13 @@ namespace BizarreBrigade.Gameplay
             {
                 float pulse = 0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 16f);
                 Color prev = GUI.color;
-                // Cool cyan time-warp wash over the arena
-                GUI.color = new Color(0.08f, 0.65f, 0.85f, 0.11f * pulse);
-                GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
-
-                // Crisp neon cyan border frame + subtle scanning streak lines
-                GUI.color = new Color(0.24f, 0.95f, 1f, 0.34f * pulse);
-                const float border = 16f;
-                GUI.DrawTexture(new Rect(0, 0, vw, border), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(0, vh - border, vw, border), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(0, border, border, vh - border * 2f), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(vw - border, border, border, vh - border * 2f), Texture2D.whiteTexture);
-
-                GUI.color = new Color(0.60f, 0.98f, 1f, 0.26f);
-                for (int s = 0; s < 6; s++)
+                // Subtle edge speedlines complementing the full-screen monochrome ripple shader
+                GUI.color = new Color(0.55f, 0.98f, 1f, 0.28f * pulse);
+                for (int s = 0; s < 5; s++)
                 {
-                    float offset = ((Time.unscaledTime * 520f + s * 140f) % (vw + 200f)) - 100f;
-                    GUI.DrawTexture(new Rect(offset, 24f + s * 11f, 110f, 2f), Texture2D.whiteTexture);
-                    GUI.DrawTexture(new Rect(vw - offset - 110f, vh - 26f - s * 11f, 110f, 2f), Texture2D.whiteTexture);
+                    float offset = ((Time.unscaledTime * 580f + s * 160f) % (vw + 220f)) - 110f;
+                    GUI.DrawTexture(new Rect(offset, 18f + s * 10f, 120f, 2f), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(vw - offset - 120f, vh - 20f - s * 10f, 120f, 2f), Texture2D.whiteTexture);
                 }
                 GUI.color = prev;
 

@@ -166,6 +166,10 @@ namespace BizarreBrigade.Gameplay
                 var camFollow = Camera.main.GetComponent<CameraFollow2D>();
                 if (camFollow == null) camFollow = Camera.main.gameObject.AddComponent<CameraFollow2D>();
                 if (player != null) camFollow.SetTarget(player.transform);
+
+                var bulletFx = Camera.main.GetComponent<BulletTimeVisualEffect>();
+                if (bulletFx == null) bulletFx = Camera.main.gameObject.AddComponent<BulletTimeVisualEffect>();
+                bulletFx.Configure(CombatClock, player != null ? player.transform : null);
             }
 
             if (FindObjectOfType<ArenaBackground>() == null)
