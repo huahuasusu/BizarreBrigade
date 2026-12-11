@@ -37,6 +37,19 @@ namespace BizarreBrigade.Gameplay
         public bool SpriteFacesLeft => _spriteFacesLeft;
         public float DodgeCooldownRemaining => _dodgeCooldownTimer;
         public float ParryCooldownRemaining => _parryCooldownTimer;
+
+        public void ResetActionCooldowns()
+        {
+            _dodgeCooldownTimer = 0f;
+            _parryCooldownTimer = 0f;
+            _bumpCooldownTimer = 0f;
+            int maxHp = Stats.GetInt(StatType.MaxHP);
+            if (CurrentHP < maxHp)
+            {
+                CurrentHP = maxHp;
+                OnHPChanged?.Invoke(CurrentHP, maxHp);
+            }
+        }
         public bool IsDodgeWindowActive => _dodgeActiveTimer > 0f;
         public bool IsInvincible => _invincibleTimer > 0f;
         public bool IsParryWindowActive => _parryActiveTimer > 0f;

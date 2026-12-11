@@ -386,6 +386,30 @@ namespace BizarreBrigade.Gameplay
             SpawnCompanion(candidates[UnityEngine.Random.Range(0, candidates.Count)]);
         }
 
+        public void SpawnFullTrainingSquad()
+        {
+            int maxSlots = _player != null ? Mathf.Max(6, _player.Stats.GetInt(StatType.MaxCompanions)) : 6;
+            string[] preferredOrder =
+            {
+                "comp_fox", "comp_primitive", "comp_shaman", "comp_penguin",
+                "comp_snowman", "comp_cat", "comp_bull", "comp_tv",
+                "bm_assassin", "bm_abyss_eye"
+            };
+            for (int i = 0; i < preferredOrder.Length && _companions.Count < maxSlots; i++)
+            {
+                string cid = preferredOrder[i];
+                bool owned = false;
+                for (int j = 0; j < _companions.Count; j++)
+                {
+                    if (_companions[j] != null && _companions[j].Config.Id == cid) { owned = true; break; }
+                }
+                if (!owned && _catalogById.TryGetValue(cid, out var entry) && entry.IsCompanion)
+                {
+                    SpawnCompanion(entry);
+                }
+            }
+        }
+
         public int GetOwnedCopyCount(string companionId, int starFilter = 0)
         {
             if (string.IsNullOrEmpty(companionId)) return 0;

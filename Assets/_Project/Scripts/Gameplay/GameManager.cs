@@ -42,6 +42,7 @@ namespace BizarreBrigade.Gameplay
         public float ChainQteRemaining => CombatClock.ChainSlowRemaining;
 
         public bool IsTrainingMode { get; private set; }
+        public bool TrainingImmortalTargets { get; private set; } = true;
         public int TrainingWaveLevel { get; set; } = 4;
         public UnitPersonality? TrainingPersonalityOverride { get; set; }
         public int TrainingTotalDamage { get; private set; }
@@ -233,6 +234,7 @@ namespace BizarreBrigade.Gameplay
             Shop ??= new ShopLogic(initialGold: 20);
             IsRunStarted = true;
             IsTrainingMode = true;
+            TrainingImmortalTargets = true;
             _runRecorded = false;
             ResetTrainingMetrics();
             CombatClock.Reset();
@@ -256,7 +258,35 @@ namespace BizarreBrigade.Gameplay
             else if (string.Equals(characterId, "CardKing", System.StringComparison.OrdinalIgnoreCase)) companionManager?.SpawnStarterCompanion("comp_primitive");
 
             player?.ApplyLoneWolfModifiers(player.Stats.GetInt(StatType.MaxCompanions), companionManager != null ? companionManager.Companions.Count : 0);
-            SpawnTrainingEnemy("dummy", isDummy: true, clearExisting: true);
+            // Default to Immortal Sparring Target (alternating Yellow Parry / Red Dodge, unkillable)
+            SpawnTrainingEnemy("sparring", isDummy: false, clearExisting: true);
+        }
+
+        public void SetTrainingImmortalTargets(bool immortal)
+        {
+            TrainingImmortalTargets = immortal;
+            enemyManager?.SetAllImmortalInTraining(immortal);
+        }
+
+        public EnemyAgent TriggerTrainingTelegraph(TelegraphWarningKind kind)
+        {
+            if (enemyManager == null || player == null) return null;
+            if (enemyManager.ActiveCount == 0)
+            {
+                SpawnTrainingEnemy("sparring", isDummy: false, clearExisting: true);
+            }
+            return enemyManager.ForceTriggerTrainingTelegraph(kind);
+        }
+
+        public void ResetTrainingCooldownsAndVitals()
+        {
+            CombatClock.Reset();
+            ClearChainQte();
+            player?.ResetActionCooldowns();
+            if (player != null)
+            {
+                FloatingTextManager.Instance?.SpawnText(player.transform.position + Vector3.up * 0.9f, "技能与状态已重置!", new Color(0.45f, 0.96f, 1f), isBig: false);
+            }
         }
 
         public void ResetTrainingMetrics()
@@ -285,20 +315,25 @@ namespace BizarreBrigade.Gameplay
             }
 
             _configs ??= ConfigDatabase.GetOrLoadDefault();
-            EnemyConfigDto cfg = isDummy ? null : _configs?.GetEnemy(enemyId);
-            Vector3 spawnPos = player.transform.position + Vector3.right * 4.5f;
+            bool isSparringBot = string.Equals(enemyId, "sparring", System.StringComparison.OrdinalIgnoreCase);
+            EnemyConfigDto cfg = (isDummy || isSparringBot) ? null : _configs?.GetEnemy(enemyId);
+            Vector3 spawnPos = player.transform.position + Vector3.right * (isSparringBot ? 3.2f : 4.5f);
             EnemyAgent spawned = enemyManager.SpawnTrainingTarget(
                 cfg,
                 wave: Mathf.Max(1, TrainingWaveLevel),
                 isDummy: isDummy,
-                forcePersonality: isDummy ? UnitPersonality.Steady : TrainingPersonalityOverride,
-                explicitPos: spawnPos);
+                forcePersonality: (isDummy || isSparringBot) ? UnitPersonality.Steady : TrainingPersonalityOverride,
+                explicitPos: spawnPos,
+                immortal: TrainingImmortalTargets,
+                isSparringBot: isSparringBot);
 
             if (spawned != null)
             {
                 string label = isDummy
                     ? "测试木桩已就位"
-                    : $"单怪投放: {(cfg != null ? cfg.displayName : "目标")} [{spawned.Profile.DisplayName}]";
+                    : (isSparringBot
+                        ? "全能陪练靶就位 (不死 · 黄/红轮招)"
+                        : $"单怪投放: {(cfg != null ? cfg.displayName : "目标")} [{spawned.Profile.DisplayName}]" + (TrainingImmortalTargets ? " (锁血)" : ""));
                 FloatingTextManager.Instance?.SpawnText(spawned.transform.position + Vector3.up * 1.0f, label, new Color(0.45f, 0.96f, 1f), isBig: true);
             }
             return spawned;

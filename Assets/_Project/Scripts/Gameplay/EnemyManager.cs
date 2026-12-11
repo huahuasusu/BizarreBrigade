@@ -172,8 +172,41 @@ namespace BizarreBrigade.Gameplay
                 forcePersonality: forcePersonality);
         }
 
-        public EnemyAgent SpawnTrainingTarget(EnemyConfigDto cfg, int wave = 4, bool isDummy = false, UnitPersonality? forcePersonality = null, Vector3? explicitPos = null)
+        public EnemyAgent SpawnTrainingTarget(EnemyConfigDto cfg, int wave = 4, bool isDummy = false, UnitPersonality? forcePersonality = null, Vector3? explicitPos = null, bool immortal = false, bool isSparringBot = false)
         {
+            if (isSparringBot)
+            {
+                bool ok = TrySpawnInternal(
+                    hp: 999999,
+                    speed: 1.35f,
+                    contactDmg: 4f,
+                    immediate: true,
+                    isBoss: true,
+                    bossName: "陪练教官 (不死)",
+                    forceDiamond: false,
+                    archetype: EnemyArchetype.Boss,
+                    spriteKind: PixelSpriteKind.EnemyShieldElite,
+                    radius: 0.85f,
+                    scale: 1.45f,
+                    rewardScore: 0,
+                    bountyDiamonds: 0,
+                    frontDamageReduction: 0f,
+                    attackCooldown: 1.05f,
+                    projectileSpeed: 5.5f,
+                    forcePersonality: UnitPersonality.Steady,
+                    explicitPos: explicitPos,
+                    isTrainingDummy: false);
+                if (ok && _activeEnemies.Count > 0)
+                {
+                    var bot = _activeEnemies[_activeEnemies.Count - 1];
+                    bot.ImmortalInTraining = true;
+                    bot.IsTrainingSparringBot = true;
+                    bot.ShootTimer = 0.65f;
+                    return bot;
+                }
+                return null;
+            }
+
             if (isDummy)
             {
                 bool ok = TrySpawnInternal(
@@ -204,7 +237,13 @@ namespace BizarreBrigade.Gameplay
                 bool ok = TrySpawnAroundPlayer(hp: 150, speed: 2.5f, contactDmg: 8f, immediate: true, forceDiamond: false, forcePersonality: forcePersonality);
                 if (ok && explicitPos.HasValue && _activeEnemies.Count > 0)
                     _activeEnemies[_activeEnemies.Count - 1].transform.position = ArenaBounds.ClampPlayable(explicitPos.Value);
-                return ok && _activeEnemies.Count > 0 ? _activeEnemies[_activeEnemies.Count - 1] : null;
+                if (ok && _activeEnemies.Count > 0)
+                {
+                    var spawnedFallback = _activeEnemies[_activeEnemies.Count - 1];
+                    spawnedFallback.ImmortalInTraining = immortal;
+                    return spawnedFallback;
+                }
+                return null;
             }
 
             EnemyArchetype archetype = Enum.TryParse<EnemyArchetype>(cfg.archetype, out var a) ? a : EnemyArchetype.Slime;
@@ -230,7 +269,57 @@ namespace BizarreBrigade.Gameplay
                 forcePersonality: forcePersonality,
                 explicitPos: explicitPos,
                 isTrainingDummy: false);
-            return spawned && _activeEnemies.Count > 0 ? _activeEnemies[_activeEnemies.Count - 1] : null;
+            if (spawned && _activeEnemies.Count > 0)
+            {
+                var target = _activeEnemies[_activeEnemies.Count - 1];
+                target.ImmortalInTraining = immortal;
+                return target;
+            }
+            return null;
+        }
+
+        public void SetAllImmortalInTraining(bool immortal)
+        {
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                var e = _activeEnemies[i];
+                if (e == null || e.IsDead || e.IsFriendlyKind) continue;
+                if (e.IsTrainingDummy || e.IsTrainingSparringBot)
+                {
+                    e.ImmortalInTraining = true;
+                }
+                else
+                {
+                    e.ImmortalInTraining = immortal;
+                }
+            }
+        }
+
+        public EnemyAgent ForceTriggerTrainingTelegraph(TelegraphWarningKind kind)
+        {
+            if (_player == null) return null;
+            EnemyAgent target = FindNearestEnemy(_player.transform.position, 40f);
+            if (target == null) return null;
+
+            target.RecoverTimer = 0f;
+            if (target.Daze.IsStunned) target.Daze.Reset(target.Daze.MaxDaze);
+            target.WarningKind = kind;
+            target.TelegraphTimer = 1.15f;
+            target.LockedActionDir = (_player.transform.position - target.transform.position).sqrMagnitude > 0.01f
+                ? (_player.transform.position - target.transform.position).normalized
+                : Vector3.left;
+
+            bool isParry = kind == TelegraphWarningKind.YellowParry;
+            Color xCol = isParry ? new Color(1f, 0.90f, 0.22f, 1f) : new Color(1f, 0.22f, 0.28f, 1f);
+            target.ShowTelegraphX(target.transform.position + Vector3.up * 0.35f, target.IsBoss ? 1.55f : 1.15f, xCol, 0.22f);
+            VfxManager.Instance?.SpawnTelegraphCross(target.transform.position + Vector3.up * 0.35f, xCol, target.IsBoss ? 3.4f : 2.5f);
+            AudioManager.Instance?.Play(isParry ? SfxKind.ParryPrompt : SfxKind.RedPrompt, 0.55f);
+            FloatingTextManager.Instance?.SpawnText(
+                target.transform.position + Vector3.up * 1.0f,
+                isParry ? "✦ 黄光演练 (按空格弹刀)" : "⚡ 红光演练 (按右键闪避)",
+                xCol,
+                isBig: true);
+            return target;
         }
 
         private bool TrySpawnInternal(
@@ -368,6 +457,7 @@ namespace BizarreBrigade.Gameplay
                 if (enemy.IsTrainingDummy)
                 {
                     if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
+                    TickManualTrainingTelegraph(enemy, dt);
                     continue;
                 }
 
@@ -380,7 +470,8 @@ namespace BizarreBrigade.Gameplay
                 if (FreezeAllEnemyAI)
                 {
                     if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
-                    enemy.HideTelegraph();
+                    if (enemy.TelegraphTimer > 0f) TickManualTrainingTelegraph(enemy, dt);
+                    else enemy.HideTelegraph();
                     continue;
                 }
 
@@ -432,26 +523,33 @@ namespace BizarreBrigade.Gameplay
                 float dist = distSq > 0.0001f ? Mathf.Sqrt(distSq) : 0f;
                 Vector3 dirToPlayer = dist > 0.0001f ? toPlayer / dist : Vector3.right;
 
-                switch (enemy.Archetype)
+                if (enemy.IsTrainingSparringBot)
                 {
-                    case EnemyArchetype.Charger:
-                        TickCharger(enemy, dirToPlayer, dist, dt);
-                        break;
-                    case EnemyArchetype.Shooter:
-                        TickShooter(enemy, dirToPlayer, dist, dt);
-                        break;
-                    case EnemyArchetype.Bomber:
-                        TickBomber(enemy, dirToPlayer, dist, dt);
-                        break;
-                    case EnemyArchetype.ShieldElite:
-                        TickShieldElite(enemy, dirToPlayer, dist, dt);
-                        break;
-                    case EnemyArchetype.Boss:
-                        TickBoss(enemy, dirToPlayer, dist, dt);
-                        break;
-                    default:
-                        TickSlime(enemy, dirToPlayer, dt);
-                        break;
+                    TickTrainingSparringBot(enemy, dirToPlayer, dist, dt);
+                }
+                else
+                {
+                    switch (enemy.Archetype)
+                    {
+                        case EnemyArchetype.Charger:
+                            TickCharger(enemy, dirToPlayer, dist, dt);
+                            break;
+                        case EnemyArchetype.Shooter:
+                            TickShooter(enemy, dirToPlayer, dist, dt);
+                            break;
+                        case EnemyArchetype.Bomber:
+                            TickBomber(enemy, dirToPlayer, dist, dt);
+                            break;
+                        case EnemyArchetype.ShieldElite:
+                            TickShieldElite(enemy, dirToPlayer, dist, dt);
+                            break;
+                        case EnemyArchetype.Boss:
+                            TickBoss(enemy, dirToPlayer, dist, dt);
+                            break;
+                        default:
+                            TickSlime(enemy, dirToPlayer, dt);
+                            break;
+                    }
                 }
 
                 if (enemy.IsDead) continue;
@@ -631,8 +729,16 @@ namespace BizarreBrigade.Gameplay
                         _player.ReceiveDamage(enemy.ContactDamage * 2.2f);
                     }
                     VfxManager.Instance?.SpawnBurst(center, new Color(1f, 0.45f, 0.15f), 14);
-                    enemy.DidExplode = true;
-                    enemy.TakeDamage(999999);
+                    if (enemy.ImmortalInTraining)
+                    {
+                        enemy.transform.localScale = enemy.BaseScale;
+                        enemy.RecoverTimer = 0.9f;
+                    }
+                    else
+                    {
+                        enemy.DidExplode = true;
+                        enemy.TakeDamage(999999);
+                    }
                 }
                 return;
             }
@@ -778,6 +884,84 @@ namespace BizarreBrigade.Gameplay
                     VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.35f, new Color(1f, 0.20f, 0.28f), 3.6f);
                     AudioManager.Instance?.Play(SfxKind.RedPrompt, 0.55f);
                 }
+            }
+        }
+
+        private void TickManualTrainingTelegraph(EnemyAgent enemy, float dt)
+        {
+            if (enemy.TelegraphTimer <= 0f) return;
+            enemy.TelegraphTimer -= dt;
+            if (enemy.TelegraphTimer <= 0f)
+            {
+                enemy.WarningKind = TelegraphWarningKind.None;
+                enemy.HideTelegraph();
+                return;
+            }
+            bool isParry = enemy.WarningKind == TelegraphWarningKind.YellowParry;
+            float pulse = 0.90f + 0.25f * Mathf.Sin(Time.unscaledTime * 24f);
+            Color xCol = isParry ? new Color(1f, 0.90f, 0.22f, 1f) : new Color(1f, 0.22f, 0.28f, 1f);
+            enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.35f, (enemy.IsBoss ? 1.55f : 1.15f) * pulse, xCol, 0.22f);
+        }
+
+        private void TickTrainingSparringBot(EnemyAgent enemy, Vector3 dirToPlayer, float dist, float dt)
+        {
+            if (enemy.RecoverTimer > 0f)
+            {
+                enemy.RecoverTimer -= dt;
+                return;
+            }
+
+            if (enemy.TelegraphTimer > 0f)
+            {
+                enemy.TelegraphTimer -= dt;
+                bool isParry = enemy.WarningKind == TelegraphWarningKind.YellowParry;
+                float pulse = 0.90f + 0.25f * Mathf.Sin(Time.unscaledTime * 24f);
+                Color xCol = isParry ? new Color(1f, 0.90f, 0.22f, 1f) : new Color(1f, 0.22f, 0.28f, 1f);
+                enemy.ShowTelegraphX(enemy.transform.position + Vector3.up * 0.40f, 1.55f * pulse, xCol, 0.22f);
+                if (enemy.TelegraphTimer <= 0f)
+                {
+                    enemy.WarningKind = TelegraphWarningKind.None;
+                    enemy.HideTelegraph();
+                    if (isParry)
+                    {
+                        FireFanBullets(enemy.transform.position, dirToPlayer, 3, 40f, 5.5f, enemy.ContactDamage);
+                    }
+                    else
+                    {
+                        FireRadialBullets(enemy.transform.position, 6, 5.5f, enemy.ContactDamage, enemy.AttackStep * 15f);
+                    }
+                    enemy.RecoverTimer = 0.55f;
+                }
+                return;
+            }
+
+            // Keep comfortable sparring distance (2.0..3.6u) without running away
+            if (dist > 3.6f)
+            {
+                MoveAndFace(enemy, dirToPlayer, enemy.EffectiveMoveSpeed, dt);
+            }
+            else if (dist < 1.9f && dist > 0.001f)
+            {
+                MoveAndFace(enemy, -dirToPlayer, enemy.EffectiveMoveSpeed * 0.65f, dt);
+            }
+            else if (dist > 0.001f)
+            {
+                enemy.FacingDirection = dirToPlayer;
+                enemy.SetFacingX(dirToPlayer.x);
+            }
+
+            enemy.ShootTimer -= dt;
+            if (enemy.ShootTimer <= 0f)
+            {
+                enemy.ShootTimer = 1.05f;
+                bool yellowTurn = (enemy.AttackStep % 2) == 0;
+                enemy.AttackStep++;
+                enemy.LockedActionDir = dirToPlayer;
+                enemy.WarningKind = yellowTurn ? TelegraphWarningKind.YellowParry : TelegraphWarningKind.RedDodge;
+                enemy.TelegraphTimer = 0.95f;
+                Color xCol = yellowTurn ? new Color(1f, 0.90f, 0.22f, 1f) : new Color(1f, 0.22f, 0.28f, 1f);
+                VfxManager.Instance?.SpawnTelegraphCross(enemy.transform.position + Vector3.up * 0.40f, xCol, 3.4f);
+                AudioManager.Instance?.Play(yellowTurn ? SfxKind.ParryPrompt : SfxKind.RedPrompt, 0.50f);
             }
         }
 

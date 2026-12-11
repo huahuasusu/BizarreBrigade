@@ -30,6 +30,8 @@ namespace BizarreBrigade.Gameplay
         public PersonalityProfile Profile { get; private set; }
         public bool IsFriendlyKind => Personality == UnitPersonality.KindHearted;
         public bool IsTrainingDummy { get; private set; }
+        public bool ImmortalInTraining { get; set; }
+        public bool IsTrainingSparringBot { get; set; }
         public float FriendlyAttackTimer { get; set; }
         public static event Action<EnemyAgent, int> OnAnyEnemyTookDamage;
         public static event Action<EnemyAgent, AnomalyProcResult> OnAnyDisorderTriggered;
@@ -102,6 +104,8 @@ namespace BizarreBrigade.Gameplay
         {
             Personality = personality;
             IsTrainingDummy = isTrainingDummy;
+            ImmortalInTraining = false;
+            IsTrainingSparringBot = false;
             Profile = UnitPersonalitySystem.GetProfile(personality);
             float microScale = isBoss ? 1f : Random.Range(0.94f, 1.07f);
             float microSpeed = isBoss ? 1f : Random.Range(0.93f, 1.08f);
@@ -440,9 +444,9 @@ namespace BizarreBrigade.Gameplay
             SetFlash(1f);
             transform.localScale = new Vector3(_baseScale.x * 1.15f, _baseScale.y * 0.85f, 1f);
 
-            if (IsTrainingDummy)
+            if (IsTrainingDummy || ImmortalInTraining)
             {
-                if (CurrentHP <= MaxHP * 0.2f) CurrentHP = MaxHP;
+                if (CurrentHP <= Mathf.Max(1, Mathf.RoundToInt(MaxHP * 0.15f))) CurrentHP = MaxHP;
                 return false;
             }
 

@@ -712,17 +712,35 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsFalse(dummy.TakeDamage(900000));
             Assert.AreEqual(dummy.MaxHP, dummy.CurrentHP);
 
-            // Replace cleanly with a single Boss from config
+            // Replace cleanly with a single Boss from config with ImmortalInTraining enabled
             enemyMgr.ClearAll(dropLoot: false);
             var bossCfg = ConfigDatabase.GetOrLoadDefault().GetEnemy("enemy_boss");
-            var boss = enemyMgr.SpawnTrainingTarget(bossCfg, wave: 4, isDummy: false, forcePersonality: UnitPersonality.Steady, explicitPos: player.transform.position + Vector3.right * 4.5f);
+            var boss = enemyMgr.SpawnTrainingTarget(bossCfg, wave: 4, isDummy: false, forcePersonality: UnitPersonality.Steady, explicitPos: player.transform.position + Vector3.right * 4.5f, immortal: true);
             Assert.NotNull(boss);
             Assert.IsTrue(boss.IsBoss);
+            Assert.IsTrue(boss.ImmortalInTraining);
             Assert.AreEqual(1, enemyMgr.ActiveCount);
+            Assert.IsFalse(boss.TakeDamage(900000));
+            Assert.AreEqual(boss.MaxHP, boss.CurrentHP);
 
-            // Companion manager clears cleanly for Lone-Wolf toggle in training
-            compMgr.SpawnStarterCompanion("comp_primitive");
-            Assert.AreEqual(1, compMgr.Companions.Count);
+            // Immortal Sparring Bot spawns cleanly and alternates Yellow/Red telegraphs + responds to ForceTriggerTrainingTelegraph
+            enemyMgr.ClearAll(dropLoot: false);
+            var sparring = enemyMgr.SpawnTrainingTarget(null, wave: 4, isDummy: false, explicitPos: player.transform.position + Vector3.right * 3.2f, immortal: true, isSparringBot: true);
+            Assert.NotNull(sparring);
+            Assert.IsTrue(sparring.IsTrainingSparringBot);
+            Assert.IsTrue(sparring.ImmortalInTraining);
+            Assert.IsFalse(sparring.TakeDamage(900000));
+            for (int t = 0; t < 15 && sparring.WarningKind == TelegraphWarningKind.None; t++)
+            {
+                enemyMgr.Tick(0.1f);
+            }
+            Assert.AreEqual(TelegraphWarningKind.YellowParry, sparring.WarningKind);
+            enemyMgr.ForceTriggerTrainingTelegraph(TelegraphWarningKind.RedDodge);
+            Assert.AreEqual(TelegraphWarningKind.RedDodge, sparring.WarningKind);
+
+            // Full training squad helper fills distinct companions & clears cleanly for Lone-Wolf toggle
+            compMgr.SpawnFullTrainingSquad();
+            Assert.GreaterOrEqual(compMgr.Companions.Count, 6);
             compMgr.ClearAllCompanions();
             Assert.AreEqual(0, compMgr.Companions.Count);
             Assert.IsTrue(player.CurrentLoneWolfBonus.IsPureSolo);

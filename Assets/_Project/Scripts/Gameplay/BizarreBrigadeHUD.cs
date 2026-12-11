@@ -80,9 +80,18 @@ namespace BizarreBrigade.Gameplay
                 Time.timeScale = _detailOpen ? 0f : 1f;
             }
 
-            if (_gm != null && _gm.IsTrainingMode && Input.GetKeyDown(KeyCode.T))
+            if (_gm != null && _gm.IsTrainingMode)
             {
-                _trainingPanelOpen = !_trainingPanelOpen;
+                if (Input.GetKeyDown(KeyCode.T))
+                {
+                    _trainingPanelOpen = !_trainingPanelOpen;
+                }
+                if (_gm.StateMachine != null && _gm.StateMachine.CurrentPhase == GamePhase.Combat)
+                {
+                    if (Input.GetKeyDown(KeyCode.Alpha1)) _gm.TriggerTrainingTelegraph(TelegraphWarningKind.YellowParry);
+                    if (Input.GetKeyDown(KeyCode.Alpha2)) _gm.TriggerTrainingTelegraph(TelegraphWarningKind.RedDodge);
+                    if (Input.GetKeyDown(KeyCode.Alpha3)) _gm.ResetTrainingCooldownsAndVitals();
+                }
             }
         }
 
@@ -258,9 +267,12 @@ namespace BizarreBrigade.Gameplay
             }
             else if (_gm.IsTrainingMode)
             {
+                int chainCnt = _player != null ? _player.BulletTimeChainCount : 0;
+                int chainTier = _player != null ? _player.BulletTimeChainTier : 0;
+                string immortalTag = _gm.TrainingImmortalTargets ? "锁血:开" : "锁血:关";
                 ProceduralUITheme.DrawOutlinedText(
-                    new Rect(cx - 160, 40, 320, 26),
-                    $"总伤:{_gm.TrainingTotalDamage}  最近:{_gm.TrainingLastHitDamage}  最高:{_gm.TrainingMaxHitDamage}  |  弹反:{_gm.TrainingParryCount} 闪避:{_gm.TrainingDodgeCount}",
+                    new Rect(cx - 210, 40, 420, 26),
+                    $"总伤:{_gm.TrainingTotalDamage}  最近:{_gm.TrainingLastHitDamage}  最高:{_gm.TrainingMaxHitDamage}  |  弹反:{_gm.TrainingParryCount} 闪避:{_gm.TrainingDodgeCount} 连携:{chainCnt}(T{chainTier})  [{immortalTag}]",
                     t.BadgeTextStyle,
                     ProceduralUITheme.AmberText,
                     Color.black,
@@ -582,17 +594,21 @@ namespace BizarreBrigade.Gameplay
             }
 
             Rect viewOuter = new Rect(px + 8f, py + 42f, pw - 16f, ph - 50f);
-            Rect viewContent = new Rect(0f, 0f, pw - 34f, 456f);
+            Rect viewContent = new Rect(0f, 0f, pw - 34f, 640f);
             _trainingScroll = GUI.BeginScrollView(viewOuter, _trainingScroll, viewContent);
             float y = 0f;
             float colW = (viewContent.width - 6f) * 0.5f;
 
-            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "单放 1 个测试目标（自动清场）", t.BadgeTextStyle, ProceduralUITheme.CyanText, Color.black);
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "目标投放（不死靶 · 单怪测招）", t.BadgeTextStyle, ProceduralUITheme.CyanText, Color.black);
             y += 22f;
 
-            if (GUI.Button(new Rect(0f, y, viewContent.width, 28f), "测试木桩 (回血静止)", t.PrimaryButtonStyle))
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 30f), "全能陪练靶 (不死 · 黄/红轮招)", t.PrimaryButtonStyle))
+                _gm.SpawnTrainingEnemy("sparring", isDummy: false, clearExisting: true);
+            y += 34f;
+
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 26f), "测试木桩 (回血静止 · 测DPS)", t.ButtonStyle))
                 _gm.SpawnTrainingEnemy("dummy", isDummy: true, clearExisting: true);
-            y += 32f;
+            y += 30f;
 
             if (GUI.Button(new Rect(0f, y, colW, 28f), "史莱姆", t.ButtonStyle))
                 _gm.SpawnTrainingEnemy("enemy_slime");
@@ -610,7 +626,23 @@ namespace BizarreBrigade.Gameplay
                 _gm.SpawnTrainingEnemy("enemy_shield_elite");
             if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "Boss 暗影梦魇", t.AccentButtonStyle))
                 _gm.SpawnTrainingEnemy("enemy_boss");
-            y += 38f;
+            y += 36f;
+
+            ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "动作演练快捷键 ([1] [2] [3])", t.BadgeTextStyle, ProceduralUITheme.AmberText, Color.black);
+            y += 22f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "[1] 出黄光(弹刀)", t.PillGoldStyle))
+                _gm.TriggerTrainingTelegraph(TelegraphWarningKind.YellowParry);
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "[2] 出红光(极闪)", t.AccentButtonStyle))
+                _gm.TriggerTrainingTelegraph(TelegraphWarningKind.RedDodge);
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, colW, 28f), "[3] 重置技能CD", t.ButtonStyle))
+                _gm.ResetTrainingCooldownsAndVitals();
+            bool immortal = _gm.TrainingImmortalTargets;
+            if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), immortal ? "目标锁血: 开" : "目标锁血: 关", immortal ? t.TabActiveStyle : t.ButtonStyle))
+                _gm.SetTrainingImmortalTargets(!immortal);
+            y += 36f;
 
             ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "目标性格指定（下次投放生效）", t.BadgeTextStyle, ProceduralUITheme.AmberText, Color.black);
             y += 22f;
@@ -659,6 +691,10 @@ namespace BizarreBrigade.Gameplay
                 _companions?.ClearAllCompanions();
             if (GUI.Button(new Rect(colW + 6f, y, colW, 28f), "+1 随机旅伴", t.ButtonStyle))
                 _companions?.SpawnRandomTrainingCompanion();
+            y += 32f;
+
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 28f), "一键满编 6 旅伴 (测多段连携)", t.PrimaryButtonStyle))
+                _companions?.SpawnFullTrainingSquad();
             y += 32f;
 
             if (GUI.Button(new Rect(0f, y, colW, 28f), "清空场怪", t.ButtonStyle))
