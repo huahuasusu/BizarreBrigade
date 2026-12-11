@@ -381,17 +381,20 @@ namespace BizarreBrigade.Gameplay
                 GUI.color = prev;
 
                 bool chainMode = _player != null && _player.IsBulletTimeChainTargeting;
+                bool strikeReady = _player != null && _player.IsChainStrikeReady;
                 int chainCnt = _player != null ? _player.BulletTimeChainCount : 0;
                 int totalComps = _companions != null ? _companions.Companions.Count : 0;
                 string banner = chainMode
-                    ? $"⚡ 子弹时间连携 ({chainCnt}/{totalComps}) · 左键点选旅伴"
+                    ? (strikeReady
+                        ? $"⚡ 子弹时间连携 ({chainCnt}/{totalComps}) · 左键点选旅伴"
+                        : $"⚡ 连携 x{chainCnt} · 右键闪避续链!")
                     : $"⚡ EXTREME EVASION · 敌慢放 {_gm.CombatClock.EnemyTimeScale:F2}x";
-                t.DrawPanel(new Rect(vw * 0.5f - 185f, 82f, 370f, 28f), t.PillActiveStyle);
+                t.DrawPanel(new Rect(vw * 0.5f - 185f, 82f, 370f, 28f), strikeReady || !chainMode ? t.PillActiveStyle : t.PillGoldStyle);
                 ProceduralUITheme.DrawOutlinedText(
                     new Rect(vw * 0.5f - 185f, 82f, 370f, 28f),
                     banner,
                     t.BadgeTextStyle,
-                    new Color(0.42f, 0.96f, 1f),
+                    strikeReady || !chainMode ? new Color(0.42f, 0.96f, 1f) : ProceduralUITheme.AmberText,
                     Color.black,
                     1.2f);
 
@@ -437,14 +440,19 @@ namespace BizarreBrigade.Gameplay
                 ? Event.current.mousePosition
                 : new Vector2(Input.mousePosition.x / uiScale, (Screen.height - Input.mousePosition.y) / uiScale);
 
-            // 1. Tactical cursor circle ("鼠标圈圈")
-            float ringSize = 68f;
+            // 1. Tactical cursor circle ("鼠标圈圈") — active targeting reticle when strike charge is ready
+            float ringSize = _player.IsChainStrikeReady ? 68f : 44f;
             Color prev = GUI.color;
-            Color reticleCol = _player.HasHoveredChainCompanion ? new Color(1f, 0.88f, 0.25f, 0.95f) : new Color(0.32f, 0.96f, 1f, 0.88f);
+            Color reticleCol = !_player.IsChainStrikeReady
+                ? new Color(1f, 0.78f, 0.25f, 0.58f)
+                : (_player.HasHoveredChainCompanion ? new Color(1f, 0.88f, 0.25f, 0.95f) : new Color(0.32f, 0.96f, 1f, 0.88f));
             GUI.color = reticleCol;
             DrawHudCircleOutline(guiMouse, ringSize * 0.5f, 2.2f);
-            GUI.DrawTexture(new Rect(guiMouse.x - 10f, guiMouse.y - 1f, 20f, 2f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(guiMouse.x - 1f, guiMouse.y - 10f, 2f, 20f), Texture2D.whiteTexture);
+            if (_player.IsChainStrikeReady)
+            {
+                GUI.DrawTexture(new Rect(guiMouse.x - 10f, guiMouse.y - 1f, 20f, 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(guiMouse.x - 1f, guiMouse.y - 10f, 2f, 20f), Texture2D.whiteTexture);
+            }
 
             // 2. Highlight companion candidates & already-chained marks
             Vector3 heroScreenRaw = cam.WorldToScreenPoint(_player.transform.position);
@@ -522,7 +530,9 @@ namespace BizarreBrigade.Gameplay
             float baseY = vh - 46f;
 
             string dodgeTxt = _player.IsBulletTimeChainTargeting
-                ? $"[左键] 连携旅伴 x{_player.BulletTimeChainCount}"
+                ? (_player.IsChainStrikeReady
+                    ? $"[左键] 连携旅伴 x{_player.BulletTimeChainCount}"
+                    : $"[右键] 落点续链 {_player.LandingDodgeWindowRemaining:F1}s")
                 : (_player.HasCounterShotReady
                     ? $"[左键/J] 闪反 {_player.DodgeCounterTimeRemaining:F1}s"
                     : (_player.DodgeCooldownRemaining > 0.05f

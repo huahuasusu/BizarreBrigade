@@ -527,6 +527,8 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.AreEqual(1.8f, clock.BulletTimeRemaining, 0.001f);
             clock.ExtendBulletTime(1.0f, maxRemaining: 2.0f);
             Assert.AreEqual(2.0f, clock.BulletTimeRemaining, 0.001f);
+            clock.SetBulletTimeWindow(0.55f);
+            Assert.AreEqual(0.55f, clock.BulletTimeRemaining, 0.001f);
         }
     }
 }

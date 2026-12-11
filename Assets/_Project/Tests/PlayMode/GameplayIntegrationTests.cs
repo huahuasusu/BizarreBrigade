@@ -602,7 +602,22 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreNotEqual(compMgr.Companions[0].ChainId, player.HoveredChainId);
             Assert.IsFalse(player.HasHoveredChainCompanion);
 
-            // Hover Companion 1 -> link count reaches 2
+            // Strictly 1 strike per dodge: hovering Companion 1 BEFORE Landing Dodge MUST NOT allow chaining
+            Assert.IsFalse(player.IsChainStrikeReady);
+            player.TestCursorWorldPosOverride = compMgr.Companions[1].ViewObject.transform.position;
+            player.Tick(0.01f);
+            Assert.IsFalse(player.HasHoveredChainCompanion);
+            Assert.IsFalse(player.TryTriggerBump());
+            Assert.AreEqual(1, player.BulletTimeChainCount);
+
+            // Landing Dodge refreshes/extends Bullet Time cleanly near Red threat and unlocks the next strike
+            player.transform.position = boss.transform.position + Vector3.left * 1.8f;
+            boss.WarningKind = TelegraphWarningKind.RedDodge;
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.left));
+            Assert.IsTrue(clock.IsBulletTimeActive);
+            Assert.IsTrue(player.IsChainStrikeReady);
+
+            // Now hover Companion 1 -> link count reaches 2, then consumes strike again
             player.TestCursorWorldPosOverride = compMgr.Companions[1].ViewObject.transform.position;
             player.Tick(0.01f);
             Assert.IsTrue(player.HasHoveredChainCompanion);
@@ -613,12 +628,7 @@ namespace BizarreBrigade.Tests.PlayMode
                 player.Tick(cPDt);
             }
             Assert.AreEqual(2, player.BulletTimeChainCount);
-
-            // Landing Dodge refreshes/extends Bullet Time cleanly near Red threat
-            player.transform.position = boss.transform.position + Vector3.left * 1.8f;
-            boss.WarningKind = TelegraphWarningKind.RedDodge;
-            Assert.IsTrue(player.TryTriggerDodge(Vector2.left));
-            Assert.IsTrue(clock.IsBulletTimeActive);
+            Assert.IsFalse(player.IsChainStrikeReady);
 
             // Let Bullet Time expire cleanly before testing Parry
             player.TestCursorWorldPosOverride = null;

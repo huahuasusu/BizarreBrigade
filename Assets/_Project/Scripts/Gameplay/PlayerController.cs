@@ -59,6 +59,7 @@ namespace BizarreBrigade.Gameplay
         public int BulletTimeChainCount { get; private set; }
         public int BulletTimeChainTier => BulletTimeChainRules.EvaluateTier(BulletTimeChainCount);
         public bool IsBulletTimeChainTargeting => _chainModeActive && CombatClock != null && CombatClock.IsBulletTimeActive;
+        public bool IsChainStrikeReady => IsBulletTimeChainTargeting && _chainStrikeReady;
         public bool HasHoveredChainCompanion => _hoveredChainId != 0;
         public int HoveredChainId => _hoveredChainId;
         public Vector3 HoveredChainCompanionPos => _hoveredChainPos;
@@ -88,6 +89,7 @@ namespace BizarreBrigade.Gameplay
         private float _parryTotalDaze;
 
         private bool _chainModeActive;
+        private bool _chainStrikeReady;
         private bool _chainDashActive;
         private int _chainDashTargetId;
         private Vector3 _chainDashDest;
@@ -413,9 +415,13 @@ namespace BizarreBrigade.Gameplay
                 {
                     EndCompanionChainMode();
                 }
-                else
+                else if (_chainStrikeReady)
                 {
                     UpdateChainCursorHover();
+                }
+                else
+                {
+                    _hoveredChainId = 0;
                 }
             }
 
@@ -512,12 +518,18 @@ namespace BizarreBrigade.Gameplay
 
             if (_chainModeActive && CombatClock != null && CombatClock.IsBulletTimeActive)
             {
+                if (!_chainStrikeReady)
+                {
+                    // Strictly 1 strike per dodge: must trigger a Landing Extreme Evasion to unlock the next strike
+                    return false;
+                }
                 UpdateChainCursorHover();
                 if (_hoveredChainId == 0)
                 {
                     // Empty-ground click inside Bullet-Time targeting does not break the chain
                     return false;
                 }
+                _chainStrikeReady = false;
                 StartCompanionChainDash(_hoveredChainId, _hoveredChainPos);
                 return true;
             }
@@ -639,29 +651,32 @@ namespace BizarreBrigade.Gameplay
             _chainedCompanionIds.Add(targetChainId);
             BulletTimeChainCount++;
             _hoveredChainId = 0;
+            _chainStrikeReady = false;
 
             LaunchChainedCompanion?.Invoke(targetChainId, impactDir, BulletTimeChainCount);
             TriggerChainTierFeedback(BulletTimeChainCount, transform.position);
 
-            // Unlock landing dodge immediately & grant landing window for dodging hazards or extending chain
-            _dodgeCooldownTimer = 0f;
-            _landingDodgeWindowTimer = 0.55f;
-
             int unchainedLeft = CountUnchainedCompanions != null ? CountUnchainedCompanions(_chainedCompanionIds) : 0;
             if (unchainedLeft > 0)
             {
-                CombatClock?.ExtendBulletTime(0.55f, maxRemaining: 2.10f);
+                // Strictly 1 strike per dodge: unlock landing dodge and shrink Bullet Time to a 0.55s reaction window
+                _dodgeCooldownTimer = 0f;
+                _landingDodgeWindowTimer = 0.55f;
+                CombatClock?.SetBulletTimeWindow(0.55f);
             }
             else
             {
+                _dodgeCooldownTimer = 0f;
+                _landingDodgeWindowTimer = 0f;
                 // Entire active brigade linked — brief celebration tail before exiting Bullet Time cleanly
-                CombatClock?.ExtendBulletTime(0.20f, maxRemaining: 0.24f);
+                CombatClock?.SetBulletTimeWindow(0.24f);
             }
         }
 
         private void EndCompanionChainMode()
         {
             _chainModeActive = false;
+            _chainStrikeReady = false;
             _chainDashActive = false;
             _hoveredChainId = 0;
             _landingDodgeWindowTimer = 0f;
@@ -887,7 +902,11 @@ namespace BizarreBrigade.Gameplay
             VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.65f), 0.28f);
             VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 7);
             AudioManager.Instance?.Play(SfxKind.DodgeWhoosh, 0.40f);
-            TryActivateExtremeEvasion(duringLandingWindow);
+            if (!TryActivateExtremeEvasion(duringLandingWindow) && duringLandingWindow && !_chainStrikeReady)
+            {
+                // Empty landing dodge with no nearby red threat wraps up Bullet Time cleanly after the dash
+                CombatClock?.SetBulletTimeWindow(0.18f);
+            }
             return true;
         }
 
@@ -899,8 +918,9 @@ namespace BizarreBrigade.Gameplay
             float btDuration = 1.85f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
             if (landingExtend && _chainModeActive && CombatClock.IsBulletTimeActive)
             {
-                // Landing dodge evaded another red threat / bullet -> extend active Bullet-Time chain cleanly!
-                CombatClock.ExtendBulletTime(0.95f, maxRemaining: 2.40f);
+                // Landing dodge evaded another red threat / bullet -> unlock next strike & extend Bullet-Time chain!
+                _chainStrikeReady = true;
+                CombatClock.ExtendBulletTime(1.35f, maxRemaining: 2.20f);
                 _invincibleTimer = Mathf.Max(_invincibleTimer, 0.45f);
                 VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
                 FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 落点极闪续链!", new Color(0.35f, 0.96f, 1f), isBig: true);
@@ -913,8 +933,9 @@ namespace BizarreBrigade.Gameplay
 
             if (HasChainableCompanions != null && HasChainableCompanions())
             {
-                // Companion-centric Chain Attack mode
+                // Companion-centric Chain Attack mode (strictly 1 strike per dodge)
                 _chainModeActive = true;
+                _chainStrikeReady = true;
                 BulletTimeChainCount = 0;
                 _chainedCompanionIds.Clear();
                 _hoveredChainId = 0;
@@ -926,6 +947,7 @@ namespace BizarreBrigade.Gameplay
             {
                 // 0-companion Lone-Wolf mode retains Face-Rush Dodge Counter
                 _chainModeActive = false;
+                _chainStrikeReady = false;
                 _dodgeCounterTimer = btDuration;
                 _extremeDodgeCounter = true;
             }
