@@ -530,18 +530,24 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(1, compMgr.Companions.Count);
             Assert.Greater(player.CurrentLoneWolfBonus.DamagePctBonus, 0f);
 
-            // 2. Empty dodge without Red threat MUST NOT grant Dodge Counter or Bullet Time
+            // 2. Empty dodge without Red threat MUST NOT grant Bullet Time or Chaining
             Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
             Assert.IsFalse(clock.IsBulletTimeActive);
-            Assert.IsFalse(player.HasCounterShotReady);
+            Assert.IsFalse(player.IsBulletTimeChainTargeting);
             player.Tick(0.65f);
             player.Tick(0.65f);
 
-            // Spawn Boss nearby & test Extreme Evasion vs RedDodge threat + Left-Click Dodge Counter canceling Bullet Time
+            // Spawn Boss + extra companions to test Bullet-Time Companion Pinball Chain (once per companion + landing dodge)
+            compMgr.SpawnStarterCompanion("comp_cat");
+            compMgr.SpawnStarterCompanion("comp_fox");
+            for (int i = 0; i < compMgr.Companions.Count; i++)
+            {
+                compMgr.Companions[i].ViewObject.transform.position = player.transform.position + new Vector3(-1.4f - i * 1.1f, 0.6f * (i % 2 == 0 ? 1 : -1), 0f);
+            }
+
             Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 600, speed: 2f, contactDmg: 10f, immediate: true, isBoss: true, bossName: "测试梦魇", forcePersonality: UnitPersonality.Steady));
             var boss = enemyMgr.ActiveBoss;
             Assert.NotNull(boss);
-            Assert.IsTrue(boss.Daze.HasDazeBar);
             boss.transform.position = player.transform.position + Vector3.right * 1.8f;
             boss.WarningKind = TelegraphWarningKind.RedDodge;
 
@@ -558,30 +564,71 @@ namespace BizarreBrigade.Tests.PlayMode
 
             Assert.IsTrue(player.TryTriggerDodge(Vector2.up));
             Assert.IsTrue(clock.IsBulletTimeActive);
+            Assert.IsTrue(player.IsBulletTimeChainTargeting);
             Assert.AreEqual(0.08f, clock.EnemyTimeScale, 0.001f);
             clock.Step(0.02f, out float btPlayerDt, out float btEnemyDt);
             Assert.AreEqual(0.02f * 0.25f, btPlayerDt, 0.0005f);
             Assert.AreEqual(0.02f * 0.08f, btEnemyDt, 0.0005f);
-            Assert.IsTrue(player.HasCounterShotReady);
-            Assert.IsTrue(player.IsExtremeDodgeCounterReady);
 
-            int hpBeforeCounter = boss.CurrentHP;
-            Assert.IsTrue(player.TryTriggerBump(Vector2.right));
-            Assert.Less(boss.CurrentHP, hpBeforeCounter);
-            Assert.IsFalse(player.HasCounterShotReady);
+            // Clicking empty ground should NOT consume or break Bullet Time
+            player.TestCursorWorldPosOverride = Vector3.one * 50f;
+            Assert.IsFalse(player.TryTriggerBump());
+            Assert.IsTrue(clock.IsBulletTimeActive);
+
+            // Hover Companion 0 -> highlight & click -> invincible dash launches Companion 0, advances Tier 1, refreshes Dodge
+            Vector3 comp0Pos = compMgr.Companions[0].ViewObject.transform.position;
+            player.TestCursorWorldPosOverride = comp0Pos;
+            player.Tick(0.005f);
+            Assert.IsTrue(player.HasHoveredChainCompanion);
+            Assert.IsTrue(player.TryTriggerBump());
+            for (int s = 0; s < 10; s++)
+            {
+                clock.Step(0.015f, out float cPDt, out _);
+                player.Tick(cPDt);
+            }
+            Assert.AreEqual(1, player.BulletTimeChainCount);
+            Assert.AreEqual(1, player.BulletTimeChainTier);
+            Assert.Greater(player.ChainEdgeFlashTimer, 0f);
+            Assert.Greater(compMgr.Companions[0].BumpActiveTimer, 0f);
+            Assert.Greater(player.LandingDodgeWindowRemaining, 0f);
+            Assert.AreEqual(0f, player.DodgeCooldownRemaining, 0.001f);
+
+            // Same companion CANNOT be chained a second time in the same chain
+            player.TestCursorWorldPosOverride = compMgr.Companions[0].ViewObject.transform.position;
+            player.Tick(0.01f);
+            Assert.IsFalse(player.HasHoveredChainCompanion);
+
+            // Hover Companion 1 -> link count reaches 2
+            player.TestCursorWorldPosOverride = compMgr.Companions[1].ViewObject.transform.position;
+            player.Tick(0.01f);
+            Assert.IsTrue(player.HasHoveredChainCompanion);
+            Assert.IsTrue(player.TryTriggerBump());
+            for (int s = 0; s < 10; s++)
+            {
+                clock.Step(0.015f, out float cPDt, out _);
+                player.Tick(cPDt);
+            }
+            Assert.AreEqual(2, player.BulletTimeChainCount);
+
+            // Landing Dodge refreshes/extends Bullet Time cleanly near Red threat
+            player.transform.position = boss.transform.position + Vector3.left * 1.8f;
+            boss.WarningKind = TelegraphWarningKind.RedDodge;
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.left));
+            Assert.IsTrue(clock.IsBulletTimeActive);
+
+            // Let Bullet Time expire cleanly before testing Parry
+            player.TestCursorWorldPosOverride = null;
+            for (int i = 0; i < 30 && clock.IsBulletTimeActive; i++)
+            {
+                clock.Step(0.1f, out float pDt, out _);
+                player.Tick(pDt);
+                compMgr.Tick(pDt);
+            }
             Assert.IsFalse(clock.IsBulletTimeActive);
-            Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
+
+            // 3. Hero Solo Parry on YellowParry Boss -> Hero Invincible + Slow-Mo Clash + Companions Cheer Frenzy (NO teleport)
             boss.KnockbackVelocity = Vector3.zero;
             boss.transform.position = player.transform.position + Vector3.right * 3.0f;
-
-            // 3. Parry YellowParry Boss -> Invincibility + Player Ram in Slow-Mo + Up to 2 Unwarped Companions Assist + Bounce Off -> Ends Slow
-            compMgr.SpawnStarterCompanion("comp_cat");
-            compMgr.SpawnStarterCompanion("comp_fox");
-            // Keep companions spread out to confirm zero teleport on parry
-            for (int i = 0; i < compMgr.Companions.Count; i++)
-            {
-                compMgr.Companions[i].ViewObject.transform.position = player.transform.position + new Vector3(-1.5f - i * 0.8f, 0f, 0f);
-            }
             Vector3 comp0BeforeParry = compMgr.Companions[0].ViewObject.transform.position;
 
             boss.WarningKind = TelegraphWarningKind.YellowParry;
@@ -590,20 +637,15 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsTrue(player.IsInvincible);
             Assert.IsTrue(clock.IsHitstopActive);
             Assert.IsTrue(clock.IsParrySlowActive);
-            Assert.Greater(boss.Daze.CurrentDaze, 0f);
 
-            // Confirm no teleport happened on parry start, and at most 2 companions launched from current positions
-            Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.05f);
-            int assistingCount = 0;
-            for (int i = 0; i < compMgr.Companions.Count; i++)
-            {
-                if (compMgr.Companions[i].IsParryAssisting) assistingCount++;
-            }
-            Assert.AreEqual(2, assistingCount);
+            // Companions stayed in place and entered Cheer Frenzy immediately
+            Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.1f);
+            Assert.Greater(compMgr.Companions[0].FrenzyTimer, 3.0f);
+            Assert.AreEqual(0f, compMgr.Companions[0].CooldownTimer, 0.001f);
 
-            // Step clock & actors until Player collides & bounces off target -> Ends Parry Slow + Boss Recoil
+            // Step clock & player through Hero Solo Parry clash -> Ends Parry Slow + Boss Recoil
             float dazeOnOpen = boss.Daze.CurrentDaze;
-            for (int step = 0; step < 120 && clock.IsParrySlowActive; step++)
+            for (int step = 0; step < 80 && clock.IsParrySlowActive; step++)
             {
                 clock.Step(0.02f, out float pDt, out float eDt);
                 player.Tick(pDt);
@@ -611,21 +653,8 @@ namespace BizarreBrigade.Tests.PlayMode
                 enemyMgr.Tick(eDt);
             }
             Assert.IsFalse(clock.IsParrySlowActive);
-            Assert.IsFalse(compMgr.Companions[0].IsParryAssisting); // Assisting companion collided & bounced cleanly at the same time
-            Assert.Less(compMgr.Companions[0].Velocity.x, 0f);
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
-
-            // 4. Stun Boss & execute Chain Attack under 150% vulnerability
-            bool stunnedFired = false;
-            enemyMgr.OnEnemyStunned += _ => stunnedFired = true;
-            enemyMgr.ApplyDaze(boss, 500f);
-            Assert.IsTrue(stunnedFired);
-            Assert.IsTrue(boss.Daze.IsStunned);
-
-            int hpBeforeChain = boss.CurrentHP;
-            compMgr.ExecuteChainSkill(compMgr.Companions[0], boss);
-            Assert.Less(boss.CurrentHP, hpBeforeChain);
 
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);
@@ -787,7 +816,7 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.Greater(player.DodgeCounterTimeRemaining, 1.0f);
 
             // Stepping past Bullet Time / Dodge Counter window causes HasCounterShotReady to expire cleanly
-            for (int i = 0; i < 16; i++)
+            for (int i = 0; i < 20; i++)
             {
                 clock.Step(0.1f, out float pDt, out _);
                 player.Tick(pDt);
@@ -847,6 +876,8 @@ namespace BizarreBrigade.Tests.PlayMode
             float finalDist = Vector3.Distance(player.transform.position, foe.transform.position);
             Assert.LessOrEqual(finalDist, foe.Radius + 0.80f);
             Assert.Less(foe.CurrentHP, hpBefore);
+            Assert.AreEqual(1, player.BulletTimeChainCount);
+            Assert.Greater(player.ChainEdgeFlashTimer, 0f);
 
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);

@@ -89,10 +89,9 @@ namespace BizarreBrigade.Gameplay
         public Vector3 Velocity { get; set; }
         public Vector3 SmoothVelocity { get; set; }
         public float BumpActiveTimer { get; set; }
-        public bool IsParryAssisting { get; set; }
-        public EnemyAgent ParryTarget { get; set; }
-        public float ParryAssistSpeed { get; set; }
-        public float ParryAssistElapsed { get; set; }
+        public float FrenzyTimer { get; set; }
+        public float ChainOverdriveMultiplier { get; set; } = 1f;
+        public int ChainId => ViewObject != null ? ViewObject.GetInstanceID() : 0;
         public float LaunchEffectTimer { get; set; }
         public float LaunchAngleDeg { get; set; }
         public Vector3 WorldWanderTarget { get; set; }
@@ -197,12 +196,20 @@ namespace BizarreBrigade.Gameplay
             {
                 _player.OnBumpSwing -= HandlePlayerBumpSwing;
                 _player.OnParrySuccess -= HandlePlayerParrySuccess;
+                _player.HasChainableCompanions = null;
+                _player.TryPickChainCompanion = null;
+                _player.CountUnchainedCompanions = null;
+                _player.LaunchChainedCompanion = null;
             }
             _player = player;
             if (_player != null)
             {
                 _player.OnBumpSwing += HandlePlayerBumpSwing;
                 _player.OnParrySuccess += HandlePlayerParrySuccess;
+                _player.HasChainableCompanions = () => _companions.Count > 0;
+                _player.TryPickChainCompanion = TryPickChainCandidate;
+                _player.CountUnchainedCompanions = CountUnchainedCompanions;
+                _player.LaunchChainedCompanion = LaunchCompanionFromChain;
             }
             _enemyManager = enemyManager;
             _projectileManager = projectileManager;
@@ -216,6 +223,10 @@ namespace BizarreBrigade.Gameplay
             {
                 _player.OnBumpSwing -= HandlePlayerBumpSwing;
                 _player.OnParrySuccess -= HandlePlayerParrySuccess;
+                _player.HasChainableCompanions = null;
+                _player.TryPickChainCompanion = null;
+                _player.CountUnchainedCompanions = null;
+                _player.LaunchChainedCompanion = null;
             }
             for (int i = 0; i < _companions.Count; i++)
             {
@@ -582,6 +593,21 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _companions.Count; i++)
             {
                 var comp = _companions[i];
+                if (comp == null || comp.ViewObject == null) continue;
+                if (comp.FrenzyTimer > 0f)
+                {
+                    comp.FrenzyTimer = Mathf.Max(0f, comp.FrenzyTimer - dt);
+                    if (comp.Renderer != null)
+                    {
+                        float p = 0.35f + 0.35f * Mathf.Sin(Time.unscaledTime * 18f + comp.NoiseSeed);
+                        comp.Renderer.color = Color.Lerp(Color.white, new Color(1f, 0.42f, 0.22f, 1f), p);
+                    }
+                }
+                else if (comp.Renderer != null && comp.Renderer.color != Color.white)
+                {
+                    comp.Renderer.color = Color.white;
+                }
+
                 TickCompanionBoundModules(comp, dt);
 
                 // 1. Movement: launched pinball physics vs independent world-space AI
@@ -593,7 +619,8 @@ namespace BizarreBrigade.Gameplay
                 {
                     TickAutonomousMovement(comp, range, dt);
                     // 2. Autonomous attack only when not in launched overdrive
-                    TickAutonomousAttack(comp, range, brigadeAspd, dt);
+                    float effectiveAspd = comp.FrenzyTimer > 0f ? brigadeAspd + 1.15f : brigadeAspd;
+                    TickAutonomousAttack(comp, range, effectiveAspd, dt);
                 }
             }
         }
@@ -683,74 +710,7 @@ namespace BizarreBrigade.Gameplay
 
         private void TickLaunchedCompanion(CompanionInstance comp, float dt)
         {
-            if (comp.IsParryAssisting)
-            {
-                if (comp.ParryTarget == null || comp.ParryTarget.IsDead)
-                {
-                    comp.IsParryAssisting = false;
-                    comp.ParryTarget = null;
-                }
-                else
-                {
-                    Vector3 targetPos = comp.ParryTarget.transform.position;
-                    Vector3 curPos = comp.ViewObject.transform.position;
-                    Vector3 toTarget = targetPos - curPos;
-                    Vector3 flyDir = toTarget.sqrMagnitude > 0.001f ? toTarget.normalized : comp.Velocity.normalized;
-                    if (flyDir.sqrMagnitude <= 0.001f) flyDir = Vector3.right;
-
-                    float spd = comp.ParryAssistSpeed > 0.1f ? comp.ParryAssistSpeed : 22f;
-                    comp.Velocity = flyDir * spd;
-                    comp.ParryAssistElapsed += dt;
-                    Vector3 nextPos = ArenaBounds.ClampPlayable(curPos + comp.Velocity * dt);
-                    comp.ViewObject.transform.position = nextPos;
-                    comp.ViewObject.transform.localScale = Vector3.one * (1.42f * comp.BaseScaleFactor);
-                    comp.ViewObject.transform.Rotate(0f, 0f, 900f * dt);
-                    comp.LaunchEffectTimer -= dt;
-                    if (comp.LaunchEffectTimer <= 0f)
-                    {
-                        comp.LaunchEffectTimer = 0.032f;
-                        VfxManager.Instance?.SpawnDodgeAfterimage(
-                            comp.Renderer != null ? comp.Renderer.sprite : null,
-                            nextPos,
-                            comp.ViewObject.transform.localScale,
-                            comp.Renderer != null && comp.Renderer.flipX,
-                            new Color(1f, 0.88f, 0.28f, 0.65f),
-                            0.20f);
-                    }
-
-                    float impactDist = comp.ParryTarget.Radius + 0.60f;
-                    if (comp.ParryAssistElapsed >= PlayerController.ParrySyncDuration || (targetPos - nextPos).sqrMagnitude <= impactDist * impactDist)
-                    {
-                        EnemyAgent hitTarget = comp.ParryTarget;
-                        // Companion cleanly bounces off target surface instead of passing straight through
-                        Vector3 normal = (nextPos - targetPos).sqrMagnitude > 0.0001f ? (nextPos - targetPos).normalized : -flyDir;
-                        Vector3 bouncePos = ArenaBounds.ClampPlayable(targetPos + normal * (hitTarget.Radius + 0.68f));
-                        comp.ViewObject.transform.position = bouncePos;
-
-                        Vector3 perp = new Vector3(-normal.y, normal.x, 0f) * (comp.StrafeSign >= 0 ? 1 : -1);
-                        comp.Velocity = normal * 11.5f + perp * 4.5f;
-                        comp.IsParryAssisting = false;
-                        comp.ParryTarget = null;
-                        comp.ParryAssistSpeed = 0f;
-                        comp.ParryAssistElapsed = 0f;
-                        comp.BumpActiveTimer = 0.28f;
-                        comp.LaunchEffectTimer = 0f;
-                        comp.BumpHitEnemies.Add(hitTarget.GetInstanceID());
-
-                        float parryBase = Mathf.Max(14f, comp.Config.BaseDamage * 1.65f * comp.StarDamageMultiplier + _player.Stats.Get(StatType.BrigadeMeleeDmg));
-                        float parryRaw = parryBase * (1f + _player.Stats.Get(StatType.DamagePct));
-                        var parryRes = DamageCalculator.Resolve(new DamageRequest(parryRaw, Mathf.Max(0.45f, _player.Stats.Get(StatType.CritRate)), _player.Stats.Get(StatType.CritDamage)));
-                        if (!parryRes.WasIgnored)
-                        {
-                            hitTarget.TakeDamage(parryRes.FinalDamage, bouncePos);
-                            VfxManager.Instance?.SpawnBurst(Vector3.Lerp(bouncePos, targetPos, 0.5f), new Color(1f, 0.88f, 0.25f), 8);
-                            FloatingTextManager.Instance?.SpawnText(targetPos + Vector3.up * 0.45f, $"{parryRes.FinalDamage}!", new Color(1f, 0.88f, 0.22f), isBig: true);
-                        }
-                    }
-                    return;
-                }
-            }
-
+            if (comp == null || comp.ViewObject == null || _player == null) return;
             comp.BumpActiveTimer -= dt;
             Vector3 pos = comp.ViewObject.transform.position + comp.Velocity * dt;
             comp.Velocity *= Mathf.Exp(-2.65f * dt);
@@ -774,6 +734,7 @@ namespace BizarreBrigade.Gameplay
             if (comp.BumpActiveTimer <= 0f)
             {
                 comp.Velocity = Vector3.zero;
+                comp.ChainOverdriveMultiplier = 1f;
                 Vector2 nearPlayer = (Vector2)_player.transform.position + UnityEngine.Random.insideUnitCircle * 3.5f;
                 comp.WorldWanderTarget = ArenaBounds.ClampPlayable(new Vector3(nearPlayer.x, nearPlayer.y, 0f));
                 comp.WanderTimer = 1.2f;
@@ -850,8 +811,9 @@ namespace BizarreBrigade.Gameplay
                 float hitR = enemy.Radius + 0.55f;
                 if ((enemy.transform.position - pos).sqrMagnitude <= hitR * hitR)
                 {
+                    float frenzyMul = comp.FrenzyTimer > 0f ? 1.35f : 1f;
                     float baseBump = Mathf.Max(10f, comp.Config.BaseDamage * comp.StarDamageMultiplier + _player.Stats.Get(StatType.BrigadeMeleeDmg));
-                    float raw = baseBump * (1f + _player.Stats.Get(StatType.DamagePct));
+                    float raw = baseBump * comp.ChainOverdriveMultiplier * frenzyMul * (1f + _player.Stats.Get(StatType.DamagePct));
                     var res = DamageCalculator.Resolve(new DamageRequest(
                         rawDamage: raw,
                         critRate: _player.Stats.Get(StatType.CritRate),
@@ -1150,7 +1112,7 @@ namespace BizarreBrigade.Gameplay
                 }
             }
 
-            moveSpeed *= comp.PersonalityProfile.SpeedMultiplier;
+            moveSpeed *= comp.PersonalityProfile.SpeedMultiplier * (comp.FrenzyTimer > 0f ? 1.45f : 1f);
             Vector3 targetVel = desiredDir * moveSpeed + separation * 2.8f;
             comp.SmoothVelocity = Vector3.Lerp(comp.SmoothVelocity, targetVel, 1f - Mathf.Exp(-7.5f * dt));
             current += comp.SmoothVelocity * dt;
@@ -1180,7 +1142,7 @@ namespace BizarreBrigade.Gameplay
             if (comp.CooldownTimer > 0f) return;
 
             float cooldownFactor = comp.PersonalityProfile.CooldownMultiplier;
-            float damageFactor = comp.PersonalityProfile.DamageMultiplier * comp.StarDamageMultiplier;
+            float damageFactor = comp.PersonalityProfile.DamageMultiplier * comp.StarDamageMultiplier * (comp.FrenzyTimer > 0f ? 1.35f : 1f);
             float buildup = 20f * _player.AnomalyBuildupMultiplier * (comp.StarLevel >= 2 ? 1.25f : 1f);
             float prof = _player.Stats.GetByKey("anomaly_mastery");
 
@@ -1315,59 +1277,117 @@ namespace BizarreBrigade.Gameplay
 
         private void HandlePlayerParrySuccess(EnemyAgent parriedTarget)
         {
-            if (_companions.Count == 0 || parriedTarget == null || parriedTarget.IsDead || _player == null) return;
+            TriggerAllCompanionsCheerFrenzy(4.2f);
+        }
 
-            Vector3 targetPos = parriedTarget.transform.position;
-
-            // Pick up to 2 nearest companions and launch them directly from their current positions (no teleport)
-            var candidates = new List<CompanionInstance>(_companions);
-            candidates.Sort((a, b) =>
+        public void TriggerAllCompanionsCheerFrenzy(float duration = 4.2f)
+        {
+            if (_companions.Count == 0) return;
+            for (int i = 0; i < _companions.Count; i++)
             {
-                float da = a.ViewObject != null ? (a.ViewObject.transform.position - targetPos).sqrMagnitude : float.MaxValue;
-                float db = b.ViewObject != null ? (b.ViewObject.transform.position - targetPos).sqrMagnitude : float.MaxValue;
-                return da.CompareTo(db);
-            });
-
-            int maxAssist = Mathf.Min(2, candidates.Count);
-            for (int i = 0; i < maxAssist; i++)
-            {
-                var comp = candidates[i];
-                if (comp.ViewObject == null) continue;
-
-                Vector3 curPos = comp.ViewObject.transform.position;
-                Vector3 toTarget = targetPos - curPos;
-                float distToTarget = toTarget.magnitude;
-                Vector3 dir = distToTarget > 0.01f ? toTarget / distToTarget : Vector3.right;
-
-                // Speed matched to ParrySyncDuration so companions arrive simultaneously with the player
-                float travelDist = Mathf.Max(0.15f, distToTarget - (parriedTarget.Radius + 0.56f));
-                float syncSpeed = Mathf.Clamp(travelDist / PlayerController.ParrySyncDuration, 3f, 80f);
-
-                comp.ParryAssistSpeed = syncSpeed;
-                comp.ParryAssistElapsed = 0f;
-                comp.Velocity = dir * syncSpeed;
-                comp.IsParryAssisting = true;
-                comp.ParryTarget = parriedTarget;
-                comp.BumpActiveTimer = 1.25f;
-                comp.LaunchEffectTimer = 0f;
-                comp.LaunchAngleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-                comp.BumpHitEnemies.Clear();
-                comp.ViewObject.transform.localScale = new Vector3(1.40f, 1.40f, 1f) * comp.BaseScaleFactor;
-                if (comp.Renderer != null && Mathf.Abs(dir.x) > 0.05f) comp.Renderer.flipX = dir.x < 0f;
-
-                VfxManager.Instance?.SpawnDodgeAfterimage(
-                    comp.Renderer != null ? comp.Renderer.sprite : null,
-                    curPos,
-                    comp.ViewObject.transform.localScale,
-                    comp.Renderer != null && comp.Renderer.flipX,
-                    new Color(1f, 0.92f, 0.45f, 0.68f),
-                    0.20f);
-                VfxManager.Instance?.SpawnBurst(curPos, new Color(1f, 0.88f, 0.25f), 6);
-                if (i == 0)
+                var comp = _companions[i];
+                if (comp == null || comp.ViewObject == null) continue;
+                comp.FrenzyTimer = Mathf.Max(comp.FrenzyTimer, duration);
+                comp.CooldownTimer = 0f;
+                Vector3 pos = comp.ViewObject.transform.position;
+                VfxManager.Instance?.SpawnBurst(pos, new Color(1f, 0.45f, 0.22f), 6);
+                if (i < 3)
                 {
-                    FloatingTextManager.Instance?.SpawnText(curPos + Vector3.up * 0.65f, "协击支援!", new Color(1f, 0.88f, 0.25f), isBig: false);
+                    FloatingTextManager.Instance?.SpawnText(pos + Vector3.up * 0.65f, "狂暴欢呼!", new Color(1f, 0.56f, 0.22f), isBig: false);
                 }
             }
+        }
+
+        public int CountUnchainedCompanions(ICollection<int> excludedChainIds)
+        {
+            int count = 0;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var c = _companions[i];
+                if (c == null || c.ViewObject == null) continue;
+                if (excludedChainIds != null && excludedChainIds.Contains(c.ChainId)) continue;
+                count++;
+            }
+            return count;
+        }
+
+        public bool TryPickChainCandidate(Vector3 worldCursorPos, float pickRadius, ICollection<int> excludedChainIds, out int chainId, out Vector3 compWorldPos)
+        {
+            float bestDistSq = pickRadius * pickRadius;
+            CompanionInstance best = null;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                var c = _companions[i];
+                if (c == null || c.ViewObject == null) continue;
+                if (excludedChainIds != null && excludedChainIds.Contains(c.ChainId)) continue;
+                float dSq = ((Vector2)(c.ViewObject.transform.position - worldCursorPos)).sqrMagnitude;
+                if (dSq <= bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = c;
+                }
+            }
+
+            if (best != null)
+            {
+                chainId = best.ChainId;
+                compWorldPos = best.ViewObject.transform.position;
+                return true;
+            }
+            chainId = 0;
+            compWorldPos = Vector3.zero;
+            return false;
+        }
+
+        public bool LaunchCompanionFromChain(int chainId, Vector3 heroImpactDir, int chainIndex)
+        {
+            CompanionInstance targetComp = null;
+            for (int i = 0; i < _companions.Count; i++)
+            {
+                if (_companions[i] != null && _companions[i].ChainId == chainId)
+                {
+                    targetComp = _companions[i];
+                    break;
+                }
+            }
+            if (targetComp == null || targetComp.ViewObject == null) return false;
+
+            Vector3 compPos = targetComp.ViewObject.transform.position;
+            Vector3 launchDir = heroImpactDir.sqrMagnitude > 0.001f ? heroImpactDir.normalized : Vector3.right;
+
+            // Gentle +/- 28 deg magnetic aim-assist toward nearest enemy so pinball kicks strike cleanly
+            EnemyAgent nearestEnemy = _enemyManager != null ? _enemyManager.FindNearestEnemy(compPos, 10f) : null;
+            if (nearestEnemy != null)
+            {
+                Vector3 toEnemy = nearestEnemy.transform.position - compPos;
+                if (toEnemy.sqrMagnitude > 0.01f)
+                {
+                    Vector3 enemyDir = toEnemy.normalized;
+                    float signedAngle = Vector2.SignedAngle(launchDir, enemyDir);
+                    float clampedAngle = Mathf.Clamp(signedAngle, -28f, 28f);
+                    launchDir = (Quaternion.Euler(0f, 0f, clampedAngle) * launchDir).normalized;
+                }
+            }
+
+            targetComp.Velocity = launchDir * 29.5f;
+            targetComp.BumpActiveTimer = 0.90f;
+            targetComp.ChainOverdriveMultiplier = 1f + BulletTimeChainRules.GetChainDamageBonusPct(chainIndex);
+            targetComp.LaunchEffectTimer = 0f;
+            targetComp.LaunchAngleDeg = Mathf.Atan2(launchDir.y, launchDir.x) * Mathf.Rad2Deg;
+            targetComp.BumpHitEnemies.Clear();
+            targetComp.ViewObject.transform.localScale = new Vector3(1.50f, 1.50f, 1f) * targetComp.BaseScaleFactor;
+            if (targetComp.Renderer != null && Mathf.Abs(launchDir.x) > 0.05f) targetComp.Renderer.flipX = launchDir.x < 0f;
+
+            VfxManager.Instance?.SpawnDodgeAfterimage(
+                targetComp.Renderer != null ? targetComp.Renderer.sprite : null,
+                compPos,
+                targetComp.ViewObject.transform.localScale,
+                targetComp.Renderer != null && targetComp.Renderer.flipX,
+                new Color(0.32f, 0.96f, 1f, 0.78f),
+                0.24f);
+            VfxManager.Instance?.SpawnBurst(compPos, new Color(0.35f, 0.96f, 1f), 10);
+            FloatingTextManager.Instance?.SpawnText(compPos + Vector3.up * 0.70f, $"连携弹射 x{chainIndex}!", new Color(0.38f, 0.96f, 1f), isBig: true);
+            return true;
         }
 
         public void ExecuteChainSkill(CompanionInstance comp, EnemyAgent target)

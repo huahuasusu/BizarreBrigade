@@ -250,6 +250,35 @@ namespace BizarreBrigade.Gameplay
             SpawnBurst(pos, new Color(0.32f, 0.95f, 1f), 10);
         }
 
+        public void SpawnChainFireworks(Vector3 center)
+        {
+            Color[] palette =
+            {
+                new Color(0.28f, 0.96f, 1f, 1f),
+                new Color(1f, 0.86f, 0.24f, 1f),
+                new Color(1f, 0.34f, 0.78f, 1f),
+                new Color(0.55f, 1f, 0.45f, 1f),
+                Color.white
+            };
+
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = (i * 60f + Random.Range(-15f, 15f)) * Mathf.Deg2Rad;
+                float radius = i == 0 ? 0f : Random.Range(1.8f, 3.6f);
+                Vector3 burstPos = center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
+                Color col = palette[i % palette.Length];
+                if (_crossStarSprite != null)
+                {
+                    SpawnOverlay(_crossStarSprite, burstPos, Random.Range(0f, 45f), Vector3.one * 0.45f, Vector3.one * 3.8f, col, 0.48f, spinSpeed: 220f, sortingOrder: 13);
+                }
+                if (_slashBeamSprite != null)
+                {
+                    SpawnOverlay(_slashBeamSprite, burstPos, angle * Mathf.Rad2Deg, new Vector3(0.5f, 0.4f, 1f), new Vector3(4.2f, 1.0f, 1f), Color.white, 0.32f, spinSpeed: 0f, sortingOrder: 13);
+                }
+                SpawnBurst(burstPos, col, 16);
+            }
+        }
+
         public void SpawnChainSlashExplosion(Vector3 pos, Color primary, Color accent)
         {
             for (int k = 0; k < 3; k++)

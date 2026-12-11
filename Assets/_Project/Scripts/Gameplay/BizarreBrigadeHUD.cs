@@ -110,7 +110,7 @@ namespace BizarreBrigade.Gameplay
             GamePhase phase = _gm.StateMachine.CurrentPhase;
             if (phase == GamePhase.Combat)
             {
-                DrawCombatVignette(t, vw, vh);
+                DrawCombatVignette(t, vw, vh, scale);
                 DrawActionControlPills(t, vw, vh);
                 DrawBossBar(t, vw, vh);
                 DrawOffscreenChestIndicators(t, vw, vh, scale);
@@ -118,7 +118,6 @@ namespace BizarreBrigade.Gameplay
                 {
                     DrawTrainingControlPanel(t, vw, vh);
                 }
-                DrawChainQteOverlay(t, vw, vh);
             }
             else if (phase == GamePhase.Shop)
             {
@@ -314,7 +313,7 @@ namespace BizarreBrigade.Gameplay
             float bx = (vw - bw) * 0.5f;
             float by = vh - 118f;
 
-            float panelH = (!boss.IsFriendlyKind && boss.Daze.HasDazeBar) ? 70f : 64f;
+            float panelH = 64f;
             t.DrawPanel(new Rect(bx - 12f, by - 10f, bw + 24f, panelH), t.PanelStyle);
 
             Texture2D bossTex = RuntimeSpriteFactory.GetPixelSprite(PixelSpriteKind.EnemyBoss)?.texture;
@@ -339,33 +338,40 @@ namespace BizarreBrigade.Gameplay
                 fillEndCol,
                 friendlyBoss ? "助阵中 ♥" : $"{ratio * 100f:F0}%",
                 t.BadgeTextStyle);
-
-            if (!friendlyBoss && boss.Daze.HasDazeBar)
-            {
-                float dazeRatio = boss.Daze.DazeRatio;
-                string dazeTxt = boss.Daze.IsStunned
-                    ? $"失衡瘫痪 (150%易伤) {boss.Daze.StunRemaining:F1}s"
-                    : $"失衡值 {dazeRatio * 100f:F0}%";
-                Color dazeStart = boss.Daze.IsStunned ? new Color(1f, 0.92f, 0.38f, 1f) : new Color(0.98f, 0.62f, 0.16f, 1f);
-                Color dazeEnd = boss.Daze.IsStunned ? new Color(1f, 0.72f, 0.18f, 1f) : new Color(0.84f, 0.42f, 0.10f, 1f);
-                t.DrawProgressBar(
-                    new Rect(barX, by + 44f, barW, 11f),
-                    dazeRatio,
-                    dazeStart,
-                    dazeEnd,
-                    dazeTxt,
-                    t.BadgeTextStyle);
-            }
         }
 
-        private void DrawCombatVignette(ProceduralUITheme t, float vw, float vh)
+        private void DrawCombatVignette(ProceduralUITheme t, float vw, float vh, float uiScale)
         {
+            // 1. Tiered screen-edge flash for Bullet-Time Chain / Lone-Wolf consecutive streak
+            if (_player != null && _player.ChainEdgeFlashTimer > 0f)
+            {
+                int tier = _player.ChainEdgeFlashTier;
+                float dur = tier >= 4 ? 0.85f : 0.42f;
+                float fade = Mathf.Clamp01(_player.ChainEdgeFlashTimer / dur);
+                float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * (tier >= 4 ? 26f : 18f));
+                Color edgeCol = _player.ChainEdgeFlashColor;
+                if (tier >= 4)
+                {
+                    float hue = Mathf.Repeat(Time.unscaledTime * 2.2f, 1f);
+                    edgeCol = Color.HSVToRGB(hue, 0.85f, 1f);
+                }
+                edgeCol.a = (0.36f + tier * 0.14f) * fade * pulse;
+
+                float border = 8f + tier * 5f;
+                Color prev = GUI.color;
+                GUI.color = edgeCol;
+                GUI.DrawTexture(new Rect(0f, 0f, vw, border), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(0f, vh - border, vw, border), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(0f, border, border, vh - border * 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(vw - border, border, border, vh - border * 2f), Texture2D.whiteTexture);
+                GUI.color = prev;
+            }
+
             if (_gm.CombatClock.IsBulletTimeActive)
             {
                 float pulse = 0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 16f);
                 Color prev = GUI.color;
-                // Subtle edge speedlines complementing the full-screen monochrome ripple shader
-                GUI.color = new Color(0.55f, 0.98f, 1f, 0.28f * pulse);
+                GUI.color = new Color(0.55f, 0.98f, 1f, 0.24f * pulse);
                 for (int s = 0; s < 5; s++)
                 {
                     float offset = ((Time.unscaledTime * 580f + s * 160f) % (vw + 220f)) - 110f;
@@ -374,14 +380,37 @@ namespace BizarreBrigade.Gameplay
                 }
                 GUI.color = prev;
 
-                t.DrawPanel(new Rect(vw * 0.5f - 140f, 82f, 280f, 28f), t.PillActiveStyle);
+                bool chainMode = _player != null && _player.IsBulletTimeChainTargeting;
+                int chainCnt = _player != null ? _player.BulletTimeChainCount : 0;
+                int totalComps = _companions != null ? _companions.Companions.Count : 0;
+                string banner = chainMode
+                    ? $"⚡ 子弹时间连携 ({chainCnt}/{totalComps}) · 左键点选旅伴"
+                    : $"⚡ EXTREME EVASION · 敌慢放 {_gm.CombatClock.EnemyTimeScale:F2}x";
+                t.DrawPanel(new Rect(vw * 0.5f - 185f, 82f, 370f, 28f), t.PillActiveStyle);
                 ProceduralUITheme.DrawOutlinedText(
-                    new Rect(vw * 0.5f - 140f, 82f, 280f, 28f),
-                    $"⚡ EXTREME EVASION · 敌慢放 {_gm.CombatClock.EnemyTimeScale:F2}x",
+                    new Rect(vw * 0.5f - 185f, 82f, 370f, 28f),
+                    banner,
                     t.BadgeTextStyle,
                     new Color(0.42f, 0.96f, 1f),
                     Color.black,
                     1.2f);
+
+                if (chainMode && _player.LandingDodgeWindowRemaining > 0f)
+                {
+                    t.DrawPanel(new Rect(vw * 0.5f - 135f, 114f, 270f, 24f), t.PillGoldStyle);
+                    ProceduralUITheme.DrawOutlinedText(
+                        new Rect(vw * 0.5f - 135f, 114f, 270f, 24f),
+                        $"[右键] 落点可闪避续链 ({_player.LandingDodgeWindowRemaining:F1}s)",
+                        t.BadgeTextStyle,
+                        ProceduralUITheme.AmberText,
+                        Color.black,
+                        1.1f);
+                }
+
+                if (chainMode && Camera.main != null)
+                {
+                    DrawBulletTimeChainOverlay(t, vw, vh, uiScale);
+                }
             }
             else if (_gm.SelectedDifficulty == DifficultyMode.Hardcore
                 && _enemies != null && _enemies.ActiveBoss != null
@@ -399,19 +428,109 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
+        private void DrawBulletTimeChainOverlay(ProceduralUITheme t, float vw, float vh, float uiScale)
+        {
+            Camera cam = Camera.main;
+            if (cam == null || _player == null) return;
+
+            Vector2 guiMouse = Event.current != null
+                ? Event.current.mousePosition
+                : new Vector2(Input.mousePosition.x / uiScale, (Screen.height - Input.mousePosition.y) / uiScale);
+
+            // 1. Tactical cursor circle ("鼠标圈圈")
+            float ringSize = 68f;
+            Color prev = GUI.color;
+            Color reticleCol = _player.HasHoveredChainCompanion ? new Color(1f, 0.88f, 0.25f, 0.95f) : new Color(0.32f, 0.96f, 1f, 0.88f);
+            GUI.color = reticleCol;
+            DrawHudCircleOutline(guiMouse, ringSize * 0.5f, 2.2f);
+            GUI.DrawTexture(new Rect(guiMouse.x - 10f, guiMouse.y - 1f, 20f, 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(guiMouse.x - 1f, guiMouse.y - 10f, 2f, 20f), Texture2D.whiteTexture);
+
+            // 2. Highlight companion candidates & already-chained marks
+            Vector3 heroScreenRaw = cam.WorldToScreenPoint(_player.transform.position);
+            Vector2 heroGui = new Vector2(heroScreenRaw.x / uiScale, (Screen.height - heroScreenRaw.y) / uiScale);
+
+            if (_companions != null)
+            {
+                var comps = _companions.Companions;
+                var used = _player.ChainedCompanionIds;
+                for (int i = 0; i < comps.Count; i++)
+                {
+                    var c = comps[i];
+                    if (c == null || c.ViewObject == null) continue;
+                    Vector3 cs = cam.WorldToScreenPoint(c.ViewObject.transform.position);
+                    if (cs.z <= 0f) continue;
+                    Vector2 cGui = new Vector2(cs.x / uiScale, (Screen.height - cs.y) / uiScale);
+
+                    bool alreadyUsed = false;
+                    foreach (int id in used)
+                    {
+                        if (id == c.ChainId) { alreadyUsed = true; break; }
+                    }
+
+                    if (alreadyUsed)
+                    {
+                        GUI.color = new Color(0.6f, 0.7f, 0.78f, 0.65f);
+                        ProceduralUITheme.DrawShadowText(new Rect(cGui.x - 24f, cGui.y - 38f, 48f, 20f), "已连", t.BadgeTextStyle, new Color(0.68f, 0.78f, 0.85f), Color.black);
+                        continue;
+                    }
+
+                    bool isHovered = _player.HasHoveredChainCompanion && (c.ViewObject.transform.position - _player.HoveredChainCompanionPos).sqrMagnitude < 0.04f;
+                    if (isHovered)
+                    {
+                        // Aim vector dots from Hero -> Locked Companion
+                        GUI.color = new Color(1f, 0.90f, 0.28f, 0.92f);
+                        const int dotCount = 10;
+                        for (int d = 1; d < dotCount; d++)
+                        {
+                            Vector2 p = Vector2.Lerp(heroGui, cGui, d / (float)dotCount);
+                            GUI.DrawTexture(new Rect(p.x - 2.5f, p.y - 2.5f, 5f, 5f), Texture2D.whiteTexture);
+                        }
+                        DrawHudCircleOutline(cGui, 28f, 3f);
+                        ProceduralUITheme.DrawOutlinedText(new Rect(cGui.x - 36f, cGui.y - 46f, 72f, 22f), "锁定!", t.BadgeTextStyle, ProceduralUITheme.AmberText, Color.black, 1.3f);
+                    }
+                    else
+                    {
+                        GUI.color = new Color(0.32f, 0.95f, 1f, 0.62f);
+                        DrawHudCircleOutline(cGui, 22f, 1.6f);
+                    }
+                }
+            }
+            GUI.color = prev;
+        }
+
+        private static void DrawHudCircleOutline(Vector2 center, float radius, float thickness)
+        {
+            const int segs = 20;
+            float step = Mathf.PI * 2f / segs;
+            float segLen = 2f * radius * Mathf.Sin(step * 0.5f) + 1.5f;
+            for (int i = 0; i < segs; i++)
+            {
+                float mid = (i + 0.5f) * step;
+                Vector2 pt = center + new Vector2(Mathf.Cos(mid), Mathf.Sin(mid)) * radius;
+                Matrix4x4 old = GUI.matrix;
+                GUIUtility.RotateAroundPivot(mid * Mathf.Rad2Deg + 90f, pt);
+                GUI.DrawTexture(new Rect(pt.x - segLen * 0.5f, pt.y - thickness * 0.5f, segLen, thickness), Texture2D.whiteTexture);
+                GUI.matrix = old;
+            }
+        }
+
         private void DrawActionControlPills(ProceduralUITheme t, float vw, float vh)
         {
             if (_player == null) return;
             float baseX = 248f;
             float baseY = vh - 46f;
 
-            string dodgeTxt = _player.HasCounterShotReady
-                ? $"[左键/J] 极限闪反 {_player.DodgeCounterTimeRemaining:F1}s"
-                : (_player.DodgeCooldownRemaining > 0.05f
-                    ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
-                    : "[右键/Shift] 闪避");
-            t.DrawPanel(new Rect(baseX, baseY, 162f, 32f), (_player.DodgeCooldownRemaining <= 0.05f || _player.HasCounterShotReady) ? t.PillActiveStyle : t.RecessedStyle);
-            ProceduralUITheme.DrawShadowText(new Rect(baseX, baseY, 162f, 32f), dodgeTxt, t.BadgeTextStyle, _player.HasCounterShotReady ? ProceduralUITheme.CyanText : Color.white, Color.black);
+            string dodgeTxt = _player.IsBulletTimeChainTargeting
+                ? $"[左键] 连携旅伴 x{_player.BulletTimeChainCount}"
+                : (_player.HasCounterShotReady
+                    ? $"[左键/J] 闪反 {_player.DodgeCounterTimeRemaining:F1}s"
+                    : (_player.DodgeCooldownRemaining > 0.05f
+                        ? $"[右键/Shift] 闪避 {_player.DodgeCooldownRemaining:F1}s"
+                        : "[右键/Shift] 闪避"));
+            bool dodgeHighlight = _player.DodgeCooldownRemaining <= 0.05f || _player.HasCounterShotReady || _player.IsBulletTimeChainTargeting;
+            t.DrawPanel(new Rect(baseX, baseY, 162f, 32f), dodgeHighlight ? t.PillActiveStyle : t.RecessedStyle);
+            ProceduralUITheme.DrawShadowText(new Rect(baseX, baseY, 162f, 32f), dodgeTxt, t.BadgeTextStyle, (_player.HasCounterShotReady || _player.IsBulletTimeChainTargeting) ? ProceduralUITheme.CyanText : Color.white, Color.black);
 
             string parryTxt = _player.ParryCooldownRemaining > 0.05f
                 ? $"[Space] 弹反 {_player.ParryCooldownRemaining:F1}s"
@@ -461,7 +580,7 @@ namespace BizarreBrigade.Gameplay
             ProceduralUITheme.DrawShadowText(new Rect(0f, y, viewContent.width, 20f), "单放 1 个测试目标（自动清场）", t.BadgeTextStyle, ProceduralUITheme.CyanText, Color.black);
             y += 22f;
 
-            if (GUI.Button(new Rect(0f, y, viewContent.width, 28f), "测试木桩 (回血静止·含失衡条)", t.PrimaryButtonStyle))
+            if (GUI.Button(new Rect(0f, y, viewContent.width, 28f), "测试木桩 (回血静止)", t.PrimaryButtonStyle))
                 _gm.SpawnTrainingEnemy("dummy", isDummy: true, clearExisting: true);
             y += 32f;
 
@@ -545,79 +664,6 @@ namespace BizarreBrigade.Gameplay
             }
 
             GUI.EndScrollView();
-        }
-
-        private void DrawChainQteOverlay(ProceduralUITheme t, float vw, float vh)
-        {
-            IsPointerOverChainButtons = false;
-            if (!_gm.IsChainQteActive) return;
-
-            Color prev = GUI.color;
-            // Dramatic cinematic letterbox & comic backdrop wash
-            GUI.color = new Color(0.02f, 0.03f, 0.06f, 0.88f);
-            GUI.DrawTexture(new Rect(0, 0, vw, 44f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(0, vh - 44f, vw, 44f), Texture2D.whiteTexture);
-
-            float bandY = vh * 0.44f;
-            float bandH = 196f;
-            GUI.color = new Color(0.04f, 0.06f, 0.12f, 0.84f);
-            GUI.DrawTexture(new Rect(0, bandY, vw, bandH), Texture2D.whiteTexture);
-            GUI.color = new Color(0.24f, 0.94f, 1f, 0.88f);
-            GUI.DrawTexture(new Rect(0, bandY, vw * 0.5f, 3f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(0, bandY + bandH - 3f, vw * 0.5f, 3f), Texture2D.whiteTexture);
-            GUI.color = new Color(1f, 0.82f, 0.22f, 0.92f);
-            GUI.DrawTexture(new Rect(vw * 0.5f, bandY, vw * 0.5f, 3f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(vw * 0.5f, bandY + bandH - 3f, vw * 0.5f, 3f), Texture2D.whiteTexture);
-            GUI.color = prev;
-
-            float panelW = Mathf.Min(680f, vw - 40f);
-            float px = (vw - panelW) * 0.5f;
-            Vector2 guiMouse = Event.current != null ? Event.current.mousePosition : new Vector2(-9999f, -9999f);
-            IsPointerOverChainButtons = new Rect(px, bandY, panelW, bandH).Contains(guiMouse);
-
-            ProceduralUITheme.DrawOutlinedText(
-                new Rect(0f, bandY + 10f, vw, 28f),
-                $"⚡ CHAIN ATTACK · 连携共鸣！({ _gm.ChainQteRemaining:F1}s)",
-                t.SubTitleStyle,
-                ProceduralUITheme.AmberText,
-                Color.black,
-                1.6f);
-
-            float cardW = (panelW - 36f) * 0.5f;
-            float cardH = 112f;
-            float cardY = bandY + 46f;
-            Rect leftRect = new Rect(px, cardY, cardW, cardH);
-            Rect rightRect = new Rect(px + panelW - cardW, cardY, cardW, cardH);
-
-            DrawChainOptionCard(t, leftRect, _gm.ChainOptionLeft, _gm.ChainLeftTitle, "[左键 / Q]", true, 0);
-            DrawChainOptionCard(t, rightRect, _gm.ChainOptionRight, _gm.ChainRightTitle, "[右键 / R]", false, 1);
-
-            float qteRatio = Mathf.Clamp01(_gm.ChainQteRemaining / 2.5f);
-            t.DrawProgressBar(
-                new Rect(px, bandY + bandH - 24f, panelW, 10f),
-                qteRatio,
-                new Color(0.28f, 0.94f, 1f, 1f),
-                new Color(1f, 0.80f, 0.20f, 1f),
-                "",
-                t.BadgeTextStyle);
-        }
-
-        private void DrawChainOptionCard(ProceduralUITheme t, Rect r, CompanionInstance comp, string title, string keyBadge, bool isLeft, int side)
-        {
-            t.DrawPanel(r, isLeft ? t.SelectedCardStyle : t.PillGoldStyle);
-            Texture2D tex = comp != null
-                ? RuntimeSpriteFactory.GetPixelSprite(comp.Config.SpriteKind)?.texture
-                : RuntimeSpriteFactory.GetPortraitTexture(GetActiveHeroSpriteKind());
-
-            Color accent = comp != null ? comp.Config.ThemeColor : (isLeft ? ProceduralUITheme.CyanText : ProceduralUITheme.AmberText);
-            t.DrawFramedSpriteBadge(new Rect(r.x + 12f, r.y + 14f, 84f, 84f), tex, accent, ProceduralUITheme.RecessedWellBg);
-            ProceduralUITheme.DrawOutlinedText(new Rect(r.x + 108f, r.y + 16f, r.width - 120f, 24f), keyBadge, t.LabelStyle, isLeft ? ProceduralUITheme.CyanText : ProceduralUITheme.AmberText, Color.black, 1.3f);
-            ProceduralUITheme.DrawOutlinedText(new Rect(r.x + 108f, r.y + 46f, r.width - 120f, 44f), title, t.SubTitleStyle, Color.white, Color.black, 1.3f);
-
-            if (GUI.Button(r, GUIContent.none, GUIStyle.none))
-            {
-                _gm.TriggerChainQteChoice(side);
-            }
         }
 
         private void DrawOffscreenChestIndicators(ProceduralUITheme t, float vw, float vh, float scale)

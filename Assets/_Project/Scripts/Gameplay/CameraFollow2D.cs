@@ -23,8 +23,19 @@ namespace BizarreBrigade.Gameplay
         private Vector3 _focusWorldPos;
         private float _focusTimer;
         private float _focusDuration;
+        private bool _bulletTimeHold;
+        private Vector3 _holdAnchorPos;
 
         public void SetTarget(Transform t) => target = t;
+
+        public void SetBulletTimeHold(bool active)
+        {
+            if (active && !_bulletTimeHold)
+            {
+                _holdAnchorPos = transform.position;
+            }
+            _bulletTimeHold = active;
+        }
 
         public void TriggerShake(float intensity = 0.10f, float duration = 0.10f)
         {
@@ -75,16 +86,31 @@ namespace BizarreBrigade.Gameplay
                     float targetOrtho = Mathf.Max(3.6f, _baseOrthoSize + _zoomOffset * bell);
                     _cam.orthographicSize = Mathf.Lerp(_cam.orthographicSize, targetOrtho, 1f - Mathf.Exp(-14f * udt));
                 }
-                else if (Mathf.Abs(_cam.orthographicSize - _baseOrthoSize) > 0.002f)
+                else
                 {
-                    _cam.orthographicSize = Mathf.Lerp(_cam.orthographicSize, _baseOrthoSize, 1f - Mathf.Exp(-14f * udt));
+                    // Gently widen view slightly during Bullet-Time targeting so companions stay comfortably clickable
+                    float desiredOrtho = _bulletTimeHold ? _baseOrthoSize + 0.65f : _baseOrthoSize;
+                    if (Mathf.Abs(_cam.orthographicSize - desiredOrtho) > 0.002f)
+                    {
+                        _cam.orthographicSize = Mathf.Lerp(_cam.orthographicSize, desiredOrtho, 1f - Mathf.Exp(-10f * udt));
+                    }
                 }
             }
 
             if (target == null) return;
 
             Vector3 followCenter = target.position;
-            if (_focusTimer > 0f)
+            if (_bulletTimeHold)
+            {
+                // Keep camera rock-steady under the mouse cursor during Bullet-Time chaining unless hero approaches edge
+                Vector2 delta = (Vector2)target.position - (Vector2)_holdAnchorPos;
+                if (delta.magnitude > 4.2f)
+                {
+                    _holdAnchorPos = Vector3.Lerp(_holdAnchorPos, new Vector3(target.position.x, target.position.y, _holdAnchorPos.z), 1f - Mathf.Exp(-3.5f * udt));
+                }
+                followCenter = _holdAnchorPos;
+            }
+            else if (_focusTimer > 0f)
             {
                 _focusTimer -= udt;
                 float fRatio = Mathf.Clamp01(_focusTimer / _focusDuration);
@@ -102,7 +128,8 @@ namespace BizarreBrigade.Gameplay
                 desired.y = Mathf.Clamp(desired.y, -maxY, maxY);
             }
 
-            Vector3 pos = Vector3.SmoothDamp(transform.position, desired, ref _velocity, smoothTime, Mathf.Infinity, udt);
+            float activeSmooth = _bulletTimeHold ? 0.55f : smoothTime;
+            Vector3 pos = Vector3.SmoothDamp(transform.position, desired, ref _velocity, activeSmooth, Mathf.Infinity, udt);
             if (_dirKick.sqrMagnitude > 0.0001f)
             {
                 pos.x += _dirKick.x;

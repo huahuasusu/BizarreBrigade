@@ -374,27 +374,13 @@ namespace BizarreBrigade.Gameplay
 
             if (StateMachine.CurrentPhase != GamePhase.Combat) return;
 
-            if (IsChainQteActive)
-            {
-                if (ChainQteTarget == null || ChainQteTarget.IsDead || !CombatClock.IsChainSlowActive)
-                {
-                    ClearChainQte();
-                }
-                else
-                {
-                    bool pickLeft = Input.GetKeyDown(KeyCode.Q) || (Input.GetMouseButtonDown(0) && !(hud != null && hud.IsPointerOverChainButtons));
-                    bool pickRight = Input.GetKeyDown(KeyCode.R) || (Input.GetMouseButtonDown(1) && !(hud != null && hud.IsPointerOverChainButtons));
-                    if (pickLeft) TriggerChainQteChoice(0);
-                    else if (pickRight) TriggerChainQteChoice(1);
-                }
-            }
-
             CombatClock.Step(dt, out float playerDt, out float enemyDt);
-
-            if (!IsChainQteActive)
+            if (Camera.main != null)
             {
-                player?.Tick(playerDt);
+                Camera.main.GetComponent<CameraFollow2D>()?.SetBulletTimeHold(CombatClock.IsBulletTimeActive);
             }
+
+            player?.Tick(playerDt);
             companionManager?.Tick(playerDt);
             enemyManager?.Tick(enemyDt);
             projectileManager?.Tick(playerDt);
@@ -503,58 +489,14 @@ namespace BizarreBrigade.Gameplay
 
         private void HandleEnemyStunned(EnemyAgent stunned)
         {
-            if (stunned == null || stunned.IsDead || stunned.Daze.ChainQteConsumed) return;
-            if (!stunned.IsBoss && stunned.Archetype != EnemyArchetype.ShieldElite) return;
-            if (IsChainQteActive) return;
-
+            // Retired modal Q/R Chain QTE popup: true Chain Attack is now real-time Bullet-Time Companion Pinball Chaining.
+            if (stunned == null || stunned.IsDead) return;
             stunned.Daze.ChainQteConsumed = true;
-            ChainQteTarget = stunned;
-            IsChainQteActive = true;
-            CombatClock.StartChainSlow(2.5f, 0.20f);
-            AudioManager.Instance?.Play(SfxKind.ChainTrigger, 0.62f);
-            hud?.TriggerScreenFlash(new Color(1f, 0.84f, 0.22f, 0.28f), 0.14f);
-
-            var comps = companionManager != null ? companionManager.Companions : null;
-            if (comps != null && comps.Count > 0)
-            {
-                ChainOptionLeft = comps[0];
-                ChainOptionRight = comps.Count > 1 ? comps[1] : comps[0];
-                ChainLeftTitle = ChainOptionLeft.Config.DisplayName;
-                ChainRightTitle = comps.Count > 1 ? ChainOptionRight.Config.DisplayName : $"{ChainOptionRight.Config.DisplayName} (连携强化)";
-            }
-            else
-            {
-                ChainOptionLeft = null;
-                ChainOptionRight = null;
-                ChainLeftTitle = "孤狼 · 破军斩";
-                ChainRightTitle = "孤狼 · 裂空炮";
-            }
         }
 
         public void TriggerChainQteChoice(int side)
         {
-            if (!IsChainQteActive) return;
-            EnemyAgent target = ChainQteTarget;
-            CompanionInstance chosenComp = side == 0 ? ChainOptionLeft : ChainOptionRight;
             ClearChainQte();
-
-            if (target == null || target.IsDead) return;
-            CombatClock.TriggerHitstop(0.055f);
-            // Chain Skill finisher cinematic slow-motion close-up (enemies slowed while companion/player execute)
-            CombatClock.StartChainSlow(duration: 0.56f, enemyScale: 0.14f);
-            if (Camera.main != null)
-            {
-                Camera.main.GetComponent<CameraFollow2D>()?.TriggerFocusCloseUp(target.transform.position, zoomDelta: -1.45f, duration: 0.56f);
-            }
-            hud?.TriggerScreenFlash(side == 0 ? new Color(0.28f, 0.94f, 1f, 0.28f) : new Color(1f, 0.84f, 0.24f, 0.28f), 0.12f);
-            if (chosenComp != null)
-            {
-                companionManager?.ExecuteChainSkill(chosenComp, target);
-            }
-            else
-            {
-                player?.ExecuteSoloChainSkill(side, target);
-            }
         }
 
         private void ClearChainQte()

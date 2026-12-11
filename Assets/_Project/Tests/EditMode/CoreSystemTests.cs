@@ -505,5 +505,28 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.IsFalse(clock.IsBulletTimeActive);
             Assert.AreEqual(1.0f, clock.EnemyTimeScale, 0.001f);
         }
+
+        [Test]
+        public void TC23_BulletTimeChainRules_EvaluatesTiersAndExtendClockCorrectly()
+        {
+            Assert.AreEqual(0, BulletTimeChainRules.EvaluateTier(0));
+            Assert.AreEqual(1, BulletTimeChainRules.EvaluateTier(1));
+            Assert.AreEqual(1, BulletTimeChainRules.EvaluateTier(3));
+            Assert.AreEqual(2, BulletTimeChainRules.EvaluateTier(4));
+            Assert.AreEqual(2, BulletTimeChainRules.EvaluateTier(5));
+            Assert.AreEqual(3, BulletTimeChainRules.EvaluateTier(6));
+            Assert.AreEqual(3, BulletTimeChainRules.EvaluateTier(8));
+            Assert.AreEqual(4, BulletTimeChainRules.EvaluateTier(9));
+            Assert.AreEqual(4, BulletTimeChainRules.EvaluateTier(11));
+
+            Assert.Greater(BulletTimeChainRules.GetChainDamageBonusPct(9), BulletTimeChainRules.GetChainDamageBonusPct(5));
+
+            var clock = new ActionCombatClock();
+            Assert.IsTrue(clock.TryTriggerBulletTime(duration: 1.0f, enemyScale: 0.08f, cooldown: 1.0f, playerScale: 0.25f));
+            clock.ExtendBulletTime(0.8f, maxRemaining: 2.0f);
+            Assert.AreEqual(1.8f, clock.BulletTimeRemaining, 0.001f);
+            clock.ExtendBulletTime(1.0f, maxRemaining: 2.0f);
+            Assert.AreEqual(2.0f, clock.BulletTimeRemaining, 0.001f);
+        }
     }
 }

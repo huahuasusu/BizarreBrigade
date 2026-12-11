@@ -114,6 +114,22 @@ namespace BizarreBrigade.Core
             RecomputeScale();
         }
 
+        public void ExtendBulletTime(float extraDuration, float maxRemaining = 2.40f)
+        {
+            if (extraDuration <= 0f) return;
+            if (BulletTimeRemaining <= 0f)
+            {
+                BulletTimeRemaining = Mathf.Clamp(extraDuration, 0.1f, maxRemaining);
+                _bulletScale = 0.08f;
+                _bulletPlayerScale = 0.25f;
+            }
+            else
+            {
+                BulletTimeRemaining = Mathf.Min(maxRemaining, BulletTimeRemaining + extraDuration);
+            }
+            RecomputeScale();
+        }
+
         public void TriggerHitstop(float duration = 0.06f)
         {
             HitstopRemaining = Mathf.Max(HitstopRemaining, Mathf.Clamp(duration, 0f, 0.25f));
@@ -213,6 +229,46 @@ namespace BizarreBrigade.Core
             if (ParrySlowRemaining > 0f) scale = Mathf.Min(scale, _parryEnemyScale);
             if (DodgeSlowRemaining > 0f) scale = Mathf.Min(scale, _dodgeMicroScale);
             EnemyTimeScale = scale;
+        }
+    }
+
+    /// <summary>
+    /// Tiered payoff rules for Bullet-Time Companion Pinball Chains (and Lone-Wolf consecutive Dodge Counters).
+    /// Tiers: 1-3 -> Tier 1, 4-5 -> Tier 2, 6-8 -> Tier 3, 9+ -> Tier 4 (Max Fireworks).
+    /// </summary>
+    public static class BulletTimeChainRules
+    {
+        public static int EvaluateTier(int chainCount)
+        {
+            if (chainCount <= 0) return 0;
+            if (chainCount <= 3) return 1;
+            if (chainCount <= 5) return 2;
+            if (chainCount <= 8) return 3;
+            return 4;
+        }
+
+        public static float GetChainDamageBonusPct(int chainCount)
+        {
+            return EvaluateTier(chainCount) switch
+            {
+                1 => 0.25f * chainCount,
+                2 => 0.35f * chainCount,
+                3 => 0.50f * chainCount,
+                4 => 0.70f * chainCount,
+                _ => 0f
+            };
+        }
+
+        public static string GetTierLabel(int chainCount)
+        {
+            return EvaluateTier(chainCount) switch
+            {
+                1 => "第一层 · 协同连携",
+                2 => "第二层 · 炽金连携",
+                3 => "第三层 · 爆裂连携",
+                4 => "满层 · 烟花终结!",
+                _ => string.Empty
+            };
         }
     }
 }

@@ -47,7 +47,25 @@ namespace BizarreBrigade.Gameplay
         public LoneWolfSummary CurrentLoneWolfBonus { get; private set; }
         public ResoniaWallet Resonia { get; private set; } = new ResoniaWallet();
         public float AnomalyBuildupMultiplier => 1f + (Resonia != null ? Resonia.TotalAnomalyBuildupBonus : 0f);
+        public delegate bool ChainCandidatePicker(Vector3 worldCursorPos, float pickRadius, ICollection<int> excludedIds, out int chainId, out Vector3 compWorldPos);
+
         public Func<bool> IsPointerBlockedByUI { get; set; }
+        public Func<bool> HasChainableCompanions { get; set; }
+        public ChainCandidatePicker TryPickChainCompanion { get; set; }
+        public Func<ICollection<int>, int> CountUnchainedCompanions { get; set; }
+        public Func<int, Vector3, int, bool> LaunchChainedCompanion { get; set; }
+        public Vector3? TestCursorWorldPosOverride { get; set; }
+
+        public int BulletTimeChainCount { get; private set; }
+        public int BulletTimeChainTier => BulletTimeChainRules.EvaluateTier(BulletTimeChainCount);
+        public bool IsBulletTimeChainTargeting => _chainModeActive && CombatClock != null && CombatClock.IsBulletTimeActive;
+        public bool HasHoveredChainCompanion => _hoveredChainId != 0;
+        public Vector3 HoveredChainCompanionPos => _hoveredChainPos;
+        public float LandingDodgeWindowRemaining => _landingDodgeWindowTimer;
+        public float ChainEdgeFlashTimer { get; private set; }
+        public Color ChainEdgeFlashColor { get; private set; }
+        public int ChainEdgeFlashTier { get; private set; }
+        public IReadOnlyCollection<int> ChainedCompanionIds => _chainedCompanionIds;
 
         public event Action<int, int> OnHPChanged;
         public event Action OnPlayerDied;
@@ -55,6 +73,7 @@ namespace BizarreBrigade.Gameplay
         public event Action<EnemyAgent> OnParrySuccess;
         public event Action<Vector3> OnExtremeEvasionTriggered;
         public event Action<Color, float> OnScreenFlashRequested;
+        public event Action<int, int, Color> OnChainLinkSucceeded;
 
         public const float ParrySyncDuration = 0.11f;
 
@@ -66,6 +85,19 @@ namespace BizarreBrigade.Gameplay
         private Vector3 _parryPushDir;
         private float _parrySeqTimer;
         private float _parryTotalDaze;
+
+        private bool _chainModeActive;
+        private bool _chainDashActive;
+        private int _chainDashTargetId;
+        private Vector3 _chainDashDest;
+        private Vector2 _chainDashDir;
+        private float _chainDashTimer;
+        private float _chainDashSpeed = 56f;
+        private int _hoveredChainId;
+        private Vector3 _hoveredChainPos;
+        private float _landingDodgeWindowTimer;
+        private float _soloChainKeepTimer;
+        private readonly HashSet<int> _chainedCompanionIds = new HashSet<int>();
 
         private bool _counterDashActive;
         private bool _counterDashExtreme;
@@ -322,8 +354,21 @@ namespace BizarreBrigade.Gameplay
             }
             if (_parryCooldownTimer > 0f) _parryCooldownTimer -= dt;
             if (_soloParryHealCooldown > 0f) _soloParryHealCooldown -= dt;
-            float counterDt = (CombatClock != null && CombatClock.IsBulletTimeActive && CombatClock.LastRawDt > 0f) ? CombatClock.LastRawDt : dt;
-            if (_dodgeCounterTimer > 0f) _dodgeCounterTimer = Mathf.Max(0f, _dodgeCounterTimer - counterDt);
+            float realDt = (CombatClock != null && (CombatClock.IsBulletTimeActive || CombatClock.IsParrySlowActive) && CombatClock.LastRawDt > 0f)
+                ? CombatClock.LastRawDt
+                : dt;
+            if (_dodgeCounterTimer > 0f) _dodgeCounterTimer = Mathf.Max(0f, _dodgeCounterTimer - realDt);
+            if (_landingDodgeWindowTimer > 0f) _landingDodgeWindowTimer = Mathf.Max(0f, _landingDodgeWindowTimer - realDt);
+            if (ChainEdgeFlashTimer > 0f) ChainEdgeFlashTimer = Mathf.Max(0f, ChainEdgeFlashTimer - realDt);
+            if (_soloChainKeepTimer > 0f)
+            {
+                _soloChainKeepTimer = Mathf.Max(0f, _soloChainKeepTimer - realDt);
+                if (_soloChainKeepTimer <= 0f && !_chainModeActive && (CombatClock == null || !CombatClock.IsBulletTimeActive))
+                {
+                    BulletTimeChainCount = 0;
+                }
+            }
+
             if (_parryActiveTimer > 0f)
             {
                 _parryActiveTimer -= dt;
@@ -345,12 +390,32 @@ namespace BizarreBrigade.Gameplay
                 return;
             }
 
+            if (_chainDashActive)
+            {
+                _invincibleTimer = Mathf.Max(_invincibleTimer, 0.30f);
+                UpdateCompanionChainDash(realDt);
+                TickBoundModules(dt);
+                return;
+            }
+
             if (_counterDashActive)
             {
                 _invincibleTimer = Mathf.Max(_invincibleTimer, 0.25f);
                 UpdateDodgeCounterDash(dt);
                 TickBoundModules(dt);
                 return;
+            }
+
+            if (_chainModeActive)
+            {
+                if (CombatClock == null || !CombatClock.IsBulletTimeActive)
+                {
+                    EndCompanionChainMode();
+                }
+                else
+                {
+                    UpdateChainCursorHover();
+                }
             }
 
             HandleMovement(dt);
@@ -442,7 +507,21 @@ namespace BizarreBrigade.Gameplay
 
         public bool TryTriggerBump(Vector2? explicitDir = null)
         {
-            if (IsDead || _bumpCooldownTimer > 0f) return false;
+            if (IsDead || _chainDashActive) return false;
+
+            if (_chainModeActive && CombatClock != null && CombatClock.IsBulletTimeActive)
+            {
+                UpdateChainCursorHover();
+                if (_hoveredChainId == 0)
+                {
+                    // Empty-ground click inside Bullet-Time targeting does not break the chain
+                    return false;
+                }
+                StartCompanionChainDash(_hoveredChainId, _hoveredChainPos);
+                return true;
+            }
+
+            if (_bumpCooldownTimer > 0f) return false;
 
             _bumpCooldownTimer = 0.42f;
             _qBounceTimer = QBounceDuration;
@@ -476,6 +555,167 @@ namespace BizarreBrigade.Gameplay
             OnBumpSwing?.Invoke(swingOrigin, pushDir, 2.2f);
             AudioManager.Instance?.Play(SfxKind.Bump, 0.42f);
             return true;
+        }
+
+        private Vector3 ResolveCursorWorldPos()
+        {
+            if (TestCursorWorldPosOverride.HasValue) return TestCursorWorldPosOverride.Value;
+            Camera cam = Camera.main;
+            if (cam == null) return transform.position + (Vector3)_facingDir;
+            Vector3 mp = Input.mousePosition;
+            mp.z = Mathf.Abs(cam.transform.position.z);
+            Vector3 w = cam.ScreenToWorldPoint(mp);
+            w.z = 0f;
+            return w;
+        }
+
+        private void UpdateChainCursorHover()
+        {
+            if (TryPickChainCompanion == null)
+            {
+                _hoveredChainId = 0;
+                return;
+            }
+            Vector3 cursorWorld = ResolveCursorWorldPos();
+            if (!TryPickChainCompanion(cursorWorld, 2.25f, _chainedCompanionIds, out _hoveredChainId, out _hoveredChainPos))
+            {
+                _hoveredChainId = 0;
+            }
+        }
+
+        private void StartCompanionChainDash(int targetChainId, Vector3 compPos)
+        {
+            _dodgeDashTimer = 0f;
+            _landingDodgeWindowTimer = 0f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.48f);
+
+            Vector2 dir = ((Vector2)(compPos - transform.position));
+            Vector2 dashDir = dir.sqrMagnitude > 0.001f ? dir.normalized : _facingDir;
+            if (dashDir.sqrMagnitude <= 0.001f) dashDir = Vector2.right;
+            UpdateFacing(dashDir.x);
+
+            float dist = dir.magnitude;
+            if (dist <= 0.45f)
+            {
+                transform.position = ArenaBounds.ClampPlayable(compPos);
+                CompleteCompanionChainImpact(targetChainId, dashDir);
+                return;
+            }
+
+            _chainDashActive = true;
+            _chainDashTargetId = targetChainId;
+            _chainDashDest = ArenaBounds.ClampPlayable(compPos);
+            _chainDashDir = dashDir;
+            _chainDashTimer = 0f;
+            _chainDashSpeed = Mathf.Max(46f, dist / 0.068f);
+            _afterimageTimer = 0f;
+            VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.32f, 0.96f, 1f, 0.78f), 0.22f);
+        }
+
+        private void UpdateCompanionChainDash(float realDt)
+        {
+            _chainDashTimer += realDt;
+            Vector3 nextPos = Vector3.MoveTowards(transform.position, _chainDashDest, _chainDashSpeed * realDt);
+            transform.position = ArenaBounds.ClampPlayable(nextPos);
+            _afterimageTimer -= realDt;
+            if (_afterimageTimer <= 0f)
+            {
+                _afterimageTimer = 0.015f;
+                VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.32f, 0.96f, 1f, 0.72f), 0.20f);
+            }
+
+            if ((transform.position - _chainDashDest).sqrMagnitude <= 0.05f || _chainDashTimer >= 0.09f)
+            {
+                _chainDashActive = false;
+                transform.position = _chainDashDest;
+                CompleteCompanionChainImpact(_chainDashTargetId, _chainDashDir);
+            }
+        }
+
+        private void CompleteCompanionChainImpact(int targetChainId, Vector2 impactDir)
+        {
+            _qBounceTimer = QBounceDuration;
+            _chainedCompanionIds.Add(targetChainId);
+            BulletTimeChainCount++;
+            _hoveredChainId = 0;
+
+            LaunchChainedCompanion?.Invoke(targetChainId, impactDir, BulletTimeChainCount);
+            TriggerChainTierFeedback(BulletTimeChainCount, transform.position);
+
+            // Unlock landing dodge immediately & grant landing window for dodging hazards or extending chain
+            _dodgeCooldownTimer = 0f;
+            _landingDodgeWindowTimer = 0.55f;
+
+            int unchainedLeft = CountUnchainedCompanions != null ? CountUnchainedCompanions(_chainedCompanionIds) : 0;
+            if (unchainedLeft > 0)
+            {
+                CombatClock?.ExtendBulletTime(0.55f, maxRemaining: 2.10f);
+            }
+            else
+            {
+                // Entire active brigade linked — brief celebration tail before exiting Bullet Time cleanly
+                CombatClock?.ExtendBulletTime(0.20f, maxRemaining: 0.24f);
+            }
+        }
+
+        private void EndCompanionChainMode()
+        {
+            _chainModeActive = false;
+            _chainDashActive = false;
+            _hoveredChainId = 0;
+            _landingDodgeWindowTimer = 0f;
+            _chainedCompanionIds.Clear();
+            BulletTimeChainCount = 0;
+        }
+
+        private void TriggerChainTierFeedback(int chainCount, Vector3 worldPos)
+        {
+            int tier = BulletTimeChainRules.EvaluateTier(chainCount);
+            Color tierColor = tier switch
+            {
+                1 => new Color(0.24f, 0.94f, 1f, 0.85f),
+                2 => new Color(1f, 0.84f, 0.22f, 0.92f),
+                3 => new Color(1f, 0.30f, 0.76f, 0.95f),
+                4 => new Color(1f, 0.94f, 0.50f, 1f),
+                _ => Color.white
+            };
+
+            ChainEdgeFlashColor = tierColor;
+            ChainEdgeFlashTier = tier;
+            ChainEdgeFlashTimer = tier >= 4 ? 0.85f : 0.42f;
+            OnChainLinkSucceeded?.Invoke(chainCount, tier, tierColor);
+            AudioManager.Instance?.Play(tier >= 4 ? SfxKind.ChainFinisher : SfxKind.Crit, tier >= 4 ? 0.78f : 0.55f);
+
+            if (tier >= 4)
+            {
+                // Full-screen 9+ Fireworks Finale!
+                VfxManager.Instance?.SpawnChainFireworks(worldPos);
+                FloatingTextManager.Instance?.SpawnText(worldPos + Vector3.up * 1.15f, $"🎆 满层烟花! x{chainCount}!!", new Color(1f, 0.88f, 0.25f), isBig: true);
+                if (_enemyManager != null)
+                {
+                    float burstDmg = (48f + baseWeaponDamage * 3.8f) * (1f + Stats.Get(StatType.DamagePct));
+                    var enemies = _enemyManager.ActiveEnemies;
+                    const float radiusSq = 7.5f * 7.5f;
+                    for (int i = 0; i < enemies.Count; i++)
+                    {
+                        EnemyAgent e = enemies[i];
+                        if (e.IsDead || e.IsFriendlyKind) continue;
+                        if ((e.transform.position - worldPos).sqrMagnitude > radiusSq) continue;
+                        var res = DamageCalculator.Resolve(new DamageRequest(burstDmg, 1f, Stats.Get(StatType.CritDamage)));
+                        if (!res.WasIgnored)
+                        {
+                            e.TakeDamage(res.FinalDamage, worldPos);
+                            Vector3 kDir = (e.transform.position - worldPos).sqrMagnitude > 0.01f ? (e.transform.position - worldPos).normalized : Vector3.right;
+                            e.ApplyKnockback(kDir * 12f);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                string label = BulletTimeChainRules.GetTierLabel(chainCount);
+                FloatingTextManager.Instance?.SpawnText(worldPos + Vector3.up * 0.95f, $"{label} x{chainCount}", tierColor, isBig: tier >= 2);
+            }
         }
 
         private void ExecuteDodgeCounter(Vector2 preferredDir, bool extreme)
@@ -605,16 +845,27 @@ namespace BizarreBrigade.Gameplay
                 extreme ? "⚡ 极限闪避反击!" : "闪避反击!",
                 extreme ? new Color(0.35f, 0.96f, 1f) : new Color(1f, 0.90f, 0.40f),
                 isBig: true);
+
+            // Pure Lone-Wolf (0 companions): track consecutive Dodge Counter chain count & tiered edge/firework rewards
+            if (HasChainableCompanions == null || !HasChainableCompanions())
+            {
+                BulletTimeChainCount++;
+                _soloChainKeepTimer = 4.8f;
+                TriggerChainTierFeedback(BulletTimeChainCount, transform.position);
+            }
         }
 
         public bool TryTriggerDodge(Vector2? explicitDir = null)
         {
             if (IsDead || _dodgeCooldownTimer > 0f) return false;
 
+            bool duringLandingWindow = _landingDodgeWindowTimer > 0f && _chainModeActive;
+            _landingDodgeWindowTimer = 0f;
+
             float cdr = 1f - CurrentLoneWolfBonus.ActionCooldownReduction;
             _dodgeCooldownTimer = 1.10f * Mathf.Clamp(cdr, 0.4f, 1f);
-            _dodgeActiveTimer = 0.26f;
-            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.26f);
+            _dodgeActiveTimer = 0.28f;
+            _invincibleTimer = Mathf.Max(_invincibleTimer, 0.34f);
             _lastFeedbackWasDodge = true;
             _hurtFeedbackTimer = Mathf.Max(_hurtFeedbackTimer, 0.20f);
 
@@ -635,21 +886,49 @@ namespace BizarreBrigade.Gameplay
             VfxManager.Instance?.SpawnDodgeAfterimage(_sr != null ? _sr.sprite : null, transform.position, transform.localScale, IsSpriteFlippedX, new Color(0.28f, 0.92f, 1f, 0.65f), 0.28f);
             VfxManager.Instance?.SpawnBurst(transform.position, new Color(0.35f, 0.92f, 1f), 7);
             AudioManager.Instance?.Play(SfxKind.DodgeWhoosh, 0.40f);
-            TryActivateExtremeEvasion();
+            TryActivateExtremeEvasion(duringLandingWindow);
             return true;
         }
 
-        private bool TryActivateExtremeEvasion()
+        private bool TryActivateExtremeEvasion(bool landingExtend = false)
         {
             if (_enemyManager == null || CombatClock == null) return false;
             if (!_enemyManager.HasIncomingRedThreatNear(transform.position, 2.9f)) return false;
-            float btDuration = 1.45f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
-            // Slow down player & companions (0.25x) along with enemies (0.08x) so the full dodge action is clearly readable
+
+            float btDuration = 1.85f + (Resonia != null ? Resonia.TotalBulletTimeBonus : 0f);
+            if (landingExtend && _chainModeActive && CombatClock.IsBulletTimeActive)
+            {
+                // Landing dodge evaded another red threat / bullet -> extend active Bullet-Time chain cleanly!
+                CombatClock.ExtendBulletTime(0.95f, maxRemaining: 2.40f);
+                _invincibleTimer = Mathf.Max(_invincibleTimer, 0.45f);
+                VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
+                FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 落点极闪续链!", new Color(0.35f, 0.96f, 1f), isBig: true);
+                AudioManager.Instance?.Play(SfxKind.ExtremeEvasion, 0.65f);
+                return true;
+            }
+
+            // Slow down player & companions (0.25x) along with enemies (0.08x) so Bullet-Time targeting/dodge reads cleanly
             if (!CombatClock.TryTriggerBulletTime(duration: btDuration, enemyScale: 0.08f, cooldown: 1.45f, playerScale: 0.25f)) return false;
 
-            // Only successful Extreme Evasion opens the time-limited Dodge Counter window
-            _dodgeCounterTimer = btDuration;
-            _extremeDodgeCounter = true;
+            if (HasChainableCompanions != null && HasChainableCompanions())
+            {
+                // Companion-centric Chain Attack mode
+                _chainModeActive = true;
+                BulletTimeChainCount = 0;
+                _chainedCompanionIds.Clear();
+                _hoveredChainId = 0;
+                _landingDodgeWindowTimer = 0f;
+                _dodgeCounterTimer = 0f;
+                _extremeDodgeCounter = false;
+            }
+            else
+            {
+                // 0-companion Lone-Wolf mode retains Face-Rush Dodge Counter
+                _chainModeActive = false;
+                _dodgeCounterTimer = btDuration;
+                _extremeDodgeCounter = true;
+            }
+
             VfxManager.Instance?.SpawnExtremeEvasionVfx(transform.position);
             OnScreenFlashRequested?.Invoke(new Color(0.24f, 0.95f, 1f, 0.24f), 0.12f);
             FloatingTextManager.Instance?.SpawnText(transform.position + Vector3.up * 0.85f, "⚡ 极限闪避!", new Color(0.35f, 0.95f, 1f), isBig: true);
@@ -1099,6 +1378,11 @@ namespace BizarreBrigade.Gameplay
             }
 
             _lastFeedbackWasDodge = false;
+            if (!_chainModeActive)
+            {
+                BulletTimeChainCount = 0;
+                _soloChainKeepTimer = 0f;
+            }
             CurrentHP = Mathf.Max(0, CurrentHP - result.FinalDamage);
             _hurtFeedbackTimer = 0.22f;
             SetFlash(1f);
