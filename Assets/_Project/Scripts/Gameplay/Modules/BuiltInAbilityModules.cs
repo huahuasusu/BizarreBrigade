@@ -185,7 +185,7 @@ namespace BizarreBrigade.Gameplay.Modules
             ModuleCombatHelper.DealResolvedDamage(target, ctx.BaseDamage, ctx.CritRate, ctx.CritDamage, ctx.OwnerTransform.position);
             if (slow) target.ApplySlow(2.0f);
             Vector3 pushDir = (target.transform.position - ctx.OwnerTransform.position).normalized;
-            target.transform.position += pushDir * knock;
+            target.ApplyKnockback(pushDir * (knock * 6.0f), massIgnore: 0.10f, stackCap: 11f);
             return true;
         }
     }
@@ -294,7 +294,7 @@ namespace BizarreBrigade.Gameplay.Modules
                     if (toEnemy.sqrMagnitude > radiusSq) continue;
                     ModuleCombatHelper.DealResolvedDamage(enemy, ctx.BaseDamage * dmgScale, ctx.CritRate, ctx.CritDamage, ctx.OwnerTransform.position, new Color(1f, 0.7f, 0.4f));
                     if (slow) enemy.ApplySlow(2.0f);
-                    if (toEnemy.sqrMagnitude > 0.01f) enemy.transform.position += toEnemy.normalized * knockback;
+                    if (toEnemy.sqrMagnitude > 0.01f) enemy.ApplyKnockback(toEnemy.normalized * (knockback * 3.0f), massIgnore: 0f, stackCap: 8.5f);
                 }
                 ctx.Companion.LaunchAngleDeg += 54f;
             }

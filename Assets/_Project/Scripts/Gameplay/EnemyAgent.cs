@@ -26,6 +26,7 @@ namespace BizarreBrigade.Gameplay
         public float FrontDamageReduction { get; private set; }
         public float AttackCooldown { get; private set; } = 2.0f;
         public float ProjectileSpeed { get; private set; } = 6.0f;
+        public float WeightMass { get; private set; } = 1.0f;
         public UnitPersonality Personality { get; private set; } = UnitPersonality.Steady;
         public PersonalityProfile Profile { get; private set; }
         public bool IsFriendlyKind => Personality == UnitPersonality.KindHearted;
@@ -132,6 +133,13 @@ namespace BizarreBrigade.Gameplay
             BossName = bossName;
             CarriesDiamond = carriesDiamond;
             Archetype = isBoss ? EnemyArchetype.Boss : archetype;
+            WeightMass = Archetype switch
+            {
+                EnemyArchetype.Boss => 4.6f,
+                EnemyArchetype.ShieldElite => 2.4f,
+                EnemyArchetype.Charger => 1.45f,
+                _ => 1.0f
+            };
             RewardScore = rewardScore;
             BountyDiamonds = bountyDiamonds;
             FrontDamageReduction = frontDamageReduction;
@@ -323,14 +331,16 @@ namespace BizarreBrigade.Gameplay
             SetFlash(1f);
         }
 
-        public void ApplyKnockback(Vector3 impulse)
+        public void ApplyKnockback(Vector3 impulse, float massIgnore = 0f, float stackCap = 12f)
         {
             if (IsDead || IsFriendlyKind || IsTrainingDummy) return;
-            float resistance = IsBoss ? 0.58f : (Archetype == EnemyArchetype.ShieldElite ? 0.72f : 1.0f);
-            KnockbackVelocity += impulse * resistance;
+            float effMass = Mathf.Lerp(Mathf.Max(0.5f, WeightMass), 1.0f, Mathf.Clamp01(massIgnore));
+            Vector3 delta = impulse / effMass;
+            float maxSpeed = Mathf.Max(1.0f, stackCap / effMass);
+            KnockbackVelocity = Vector3.ClampMagnitude(KnockbackVelocity + delta, maxSpeed);
             _flashTimer = Mathf.Max(_flashTimer, 0.10f);
             SetFlash(1f);
-            transform.localScale = new Vector3(_baseScale.x * 1.26f, _baseScale.y * 0.76f, 1f);
+            transform.localScale = new Vector3(_baseScale.x * 1.22f, _baseScale.y * 0.80f, 1f);
         }
 
         public bool InterruptFromParry(float dazeAmount)

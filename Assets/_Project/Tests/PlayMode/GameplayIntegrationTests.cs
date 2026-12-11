@@ -681,7 +681,16 @@ namespace BizarreBrigade.Tests.PlayMode
             }
             Assert.IsFalse(clock.IsParrySlowActive);
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
-            Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
+            Assert.Greater(boss.KnockbackVelocity.magnitude, 12f);
+            Vector3 bossPosAtParryClash = boss.transform.position;
+            for (int k = 0; k < 5; k++) enemyMgr.Tick(0.05f);
+            Assert.Greater(Vector3.Distance(bossPosAtParryClash, boss.transform.position), 1.0f);
+
+            // Light multi-hit attacks on heavy Boss cap knockback speed cleanly (zero teleport)
+            boss.KnockbackVelocity = Vector3.zero;
+            for (int k = 0; k < 10; k++) boss.ApplyKnockback(Vector3.right * 2.5f, massIgnore: 0f, stackCap: 9f);
+            Assert.LessOrEqual(boss.KnockbackVelocity.magnitude, 2.2f);
+
             Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.05f);
             Assert.Less(Vector3.Distance(comp2BeforeParry, compMgr.Companions[2].ViewObject.transform.position), 0.05f);
             Assert.Greater(Quaternion.Angle(Quaternion.identity, compMgr.Companions[0].ViewObject.transform.localRotation), 5f);

@@ -771,7 +771,7 @@ namespace BizarreBrigade.Gameplay
                         {
                             e.TakeDamage(res.FinalDamage, worldPos);
                             Vector3 kDir = (e.transform.position - worldPos).sqrMagnitude > 0.01f ? (e.transform.position - worldPos).normalized : Vector3.right;
-                            e.ApplyKnockback(kDir * 12f);
+                            e.ApplyKnockback(kDir * 24f, massIgnore: 0.72f, stackCap: 28f);
                         }
                     }
                 }
@@ -885,7 +885,7 @@ namespace BizarreBrigade.Gameplay
                     Vector3 knockDir = (e.transform.position - transform.position).sqrMagnitude > 0.01f
                         ? (e.transform.position - transform.position).normalized
                         : (Vector3)attackDir;
-                    e.ApplyKnockback(knockDir * (extreme ? 10.5f : 7.0f));
+                    e.ApplyKnockback(knockDir * (extreme ? 14.5f : 9.5f), massIgnore: extreme ? 0.35f : 0.15f, stackCap: 18f);
                     FloatingTextManager.Instance?.SpawnText(
                         e.transform.position + Vector3.up * 0.45f,
                         $"{res.FinalDamage}!",
@@ -1125,9 +1125,9 @@ namespace BizarreBrigade.Gameplay
             _camFollow?.TriggerDirectionKick(pushDir, 0.38f);
             _camFollow?.TriggerShake(0.11f, 0.10f);
 
-            // Monster visible reaction: heavy stagger knockback + remaining Daze
+            // Monster visible reaction: heavy poise-break knockback + remaining Daze
             _enemyManager?.InterruptEnemyFromParry(parried, _parryTotalDaze * 0.75f);
-            parried.ApplyKnockback(pushDir * (parried.IsBoss ? 9.5f : 15.5f));
+            parried.ApplyKnockback(pushDir * (parried.IsBoss ? 28f : 24f), massIgnore: 0.80f, stackCap: 32f);
 
             if (CurrentLoneWolfBonus.IsPureSolo)
             {

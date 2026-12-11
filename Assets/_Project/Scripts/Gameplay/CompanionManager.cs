@@ -729,7 +729,7 @@ namespace BizarreBrigade.Gameplay
                     enemy.TakeDamage(res.FinalDamage, origin);
                     if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 28f);
                     Vector3 knockDir = toEnemy.sqrMagnitude > 0.01f ? toEnemy.normalized : (hasInputDir ? (Vector3)pushDir : Vector3.right);
-                    enemy.transform.position += knockDir * 0.70f;
+                    enemy.ApplyKnockback(knockDir * 7.5f, massIgnore: 0.20f, stackCap: 12f);
                     FloatingTextManager.Instance?.SpawnText(
                         enemy.transform.position,
                         res.IsCrit ? $"{res.FinalDamage}!" : res.FinalDamage.ToString(),
@@ -832,7 +832,8 @@ namespace BizarreBrigade.Gameplay
                             enemy.ApplyElementalBuildup(comp.Config.Element, buildup, _player.Stats.GetByKey("anomaly_mastery"));
                         }
                         if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 32f * (1f + _player.Stats.GetByKey("daze_efficiency")));
-                        enemy.ApplyKnockback((enemy.transform.position - pos).sqrMagnitude > 0.001f ? (enemy.transform.position - pos).normalized * 6.5f : comp.Velocity.normalized * 6.5f);
+                        Vector3 hitDir = (enemy.transform.position - pos).sqrMagnitude > 0.001f ? (enemy.transform.position - pos).normalized : comp.Velocity.normalized;
+                        enemy.ApplyKnockback(hitDir * (11.5f * comp.ChainOverdriveMultiplier), massIgnore: 0.35f, stackCap: 16f);
                         if (!enemy.IsDead && comp.Config.LaunchEffect == LaunchEffectType.StandardBump)
                         {
                             // Bounce cleanly off surviving enemies instead of passing through
@@ -979,7 +980,7 @@ namespace BizarreBrigade.Gameplay
                     if (!enemy.IsDead) enemy.ApplyElementalBuildup(element, 24f * _player.AnomalyBuildupMultiplier, _player.Stats.GetByKey("anomaly_mastery"));
                     if (enemy.Daze.HasDazeBar) _enemyManager.ApplyDaze(enemy, 22f * (1f + _player.Stats.GetByKey("daze_efficiency")));
                     if (appliesSlow) enemy.ApplySlow(2.0f);
-                    if (toEnemy.sqrMagnitude > 0.01f) enemy.transform.position += toEnemy.normalized * knockback;
+                    if (toEnemy.sqrMagnitude > 0.01f) enemy.ApplyKnockback(toEnemy.normalized * (knockback * 2.8f), massIgnore: 0f, stackCap: 8.5f);
                     FloatingTextManager.Instance?.SpawnText(
                         enemy.transform.position,
                         res.IsCrit ? $"{res.FinalDamage}!" : res.FinalDamage.ToString(),
@@ -1330,9 +1331,9 @@ namespace BizarreBrigade.Gameplay
                     if (!target.IsDead) target.ApplyElementalBuildup(comp.Config.Element, buildup * 1.3f, prof);
                     if (target.Daze.HasDazeBar) _enemyManager.ApplyDaze(target, 14f * (1f + _player.Stats.GetByKey("daze_efficiency")));
                     if (comp.Config.Id == "comp_penguin") target.ApplySlow(2.0f);
-                    float knock = comp.Config.Id == "comp_bull" ? 1.5f : 0.45f;
+                    float force = comp.Config.Id == "comp_bull" ? 6.8f : 3.2f;
                     Vector3 pushDir = (target.transform.position - comp.ViewObject.transform.position).normalized;
-                    target.transform.position += pushDir * knock;
+                    target.ApplyKnockback(pushDir * force, massIgnore: comp.Config.Id == "comp_bull" ? 0.18f : 0f, stackCap: 11f);
                     FloatingTextManager.Instance?.SpawnText(
                         target.transform.position,
                         res.IsCrit ? $"{res.FinalDamage}!" : res.FinalDamage.ToString(),
@@ -1612,7 +1613,7 @@ namespace BizarreBrigade.Gameplay
             if (!res.WasIgnored)
             {
                 target.TakeDamage(res.FinalDamage, comp.ViewObject.transform.position);
-                target.ApplyKnockback(dir * (target.IsBoss ? 7.5f : 12.5f));
+                target.ApplyKnockback(dir * 16f, massIgnore: 0.45f, stackCap: 20f);
                 VfxManager.Instance?.SpawnChainSlashExplosion(targetPos, comp.Config.ThemeColor, new Color(1f, 0.92f, 0.42f));
                 FloatingTextManager.Instance?.SpawnText(targetPos + Vector3.up * 0.95f, $"{callout} {res.FinalDamage}!", comp.Config.ThemeColor, isBig: true);
             }
