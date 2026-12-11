@@ -97,8 +97,8 @@ namespace BizarreBrigade.Gameplay
 
         private void OnGUI()
         {
-            if (_gm == null) return;
             var t = ProceduralUITheme.Instance;
+            if (_gm == null || t == null) return;
 
             float scale = Mathf.Clamp(Screen.height / 720f, 1.0f, 2.2f);
             float vw = Screen.width / scale;
@@ -110,6 +110,12 @@ namespace BizarreBrigade.Gameplay
             if (!_gm.IsRunStarted)
             {
                 DrawCharacterSelect(t, vw, vh);
+                GUI.matrix = prev;
+                return;
+            }
+
+            if (_gm.StateMachine == null)
+            {
                 GUI.matrix = prev;
                 return;
             }
