@@ -610,9 +610,14 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsFalse(player.TryTriggerBump());
             Assert.AreEqual(1, player.BulletTimeChainCount);
 
-            // Landing Dodge refreshes/extends Bullet Time cleanly near Red threat and unlocks the next strike
+            // Anti-cheese: the SAME already-evaded RedDodge boss cannot grant a 2nd Extreme Evasion
             player.transform.position = boss.transform.position + Vector3.left * 1.8f;
-            boss.WarningKind = TelegraphWarningKind.RedDodge;
+            Assert.IsTrue(boss.RedTelegraphEvaded);
+            Assert.IsFalse(enemyMgr.TryConsumeExtremeEvasionThreat(player.transform.position));
+
+            // A fresh Red threat refreshes/extends Bullet Time cleanly on Landing Dodge and unlocks the next strike
+            enemyMgr.ForceTriggerTrainingTelegraph(TelegraphWarningKind.RedDodge);
+            Assert.IsFalse(boss.RedTelegraphEvaded);
             Assert.IsTrue(player.TryTriggerDodge(Vector2.left));
             Assert.IsTrue(clock.IsBulletTimeActive);
             Assert.IsTrue(player.IsChainStrikeReady);
@@ -917,6 +922,17 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.Less(foe.CurrentHP, hpBefore);
             Assert.AreEqual(1, player.BulletTimeChainCount);
             Assert.Greater(player.ChainEdgeFlashTimer, 0f);
+
+            // Verify GodMode + active Dodge window still registers mid-dodge incoming graze cleanly
+            clock.Reset();
+            player.ResetActionCooldowns();
+            player.GodMode = true;
+            player.transform.position = foe.transform.position + Vector3.left * 6.0f;
+            foe.WarningKind = TelegraphWarningKind.None;
+            Assert.IsTrue(player.TryTriggerDodge(Vector2.right));
+            Assert.IsFalse(player.HasCounterShotReady);
+            player.ReceiveDamage(8f);
+            Assert.IsTrue(player.HasCounterShotReady);
 
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);

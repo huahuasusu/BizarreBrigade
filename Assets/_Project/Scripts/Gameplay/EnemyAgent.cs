@@ -37,7 +37,21 @@ namespace BizarreBrigade.Gameplay
         public static event Action<EnemyAgent, AnomalyProcResult> OnAnyDisorderTriggered;
         public DazeState Daze { get; } = new DazeState();
         public AnomalyState Anomaly { get; } = new AnomalyState();
-        public TelegraphWarningKind WarningKind { get; set; }
+        private TelegraphWarningKind _warningKind;
+        public TelegraphWarningKind WarningKind
+        {
+            get => _warningKind;
+            set
+            {
+                if (_warningKind != value)
+                {
+                    RedTelegraphEvaded = false;
+                }
+                _warningKind = value;
+            }
+        }
+        public bool RedTelegraphEvaded { get; set; }
+        public float ContactEvadeCooldown { get; set; }
         public float FlashTelegraphTimer { get; set; }
         public Vector3 FacingDirection { get; set; } = Vector3.right;
         public float BehaviorTimer { get; set; }
@@ -127,6 +141,8 @@ namespace BizarreBrigade.Gameplay
             ShootTimer = isBoss ? 2.0f : AttackCooldown * 0.6f;
             FriendlyAttackTimer = 0.2f;
             WarningKind = TelegraphWarningKind.None;
+            RedTelegraphEvaded = false;
+            ContactEvadeCooldown = 0f;
             FlashTelegraphTimer = 0f;
             float maxDaze = isTrainingDummy
                 ? 120f

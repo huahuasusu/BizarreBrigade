@@ -143,6 +143,15 @@ namespace BizarreBrigade.Core
             RecomputeScale();
         }
 
+        public void EnsureBulletTimeAtLeast(float minRemaining)
+        {
+            if (minRemaining <= 0f || BulletTimeRemaining >= minRemaining) return;
+            BulletTimeRemaining = minRemaining;
+            _bulletScale = 0.08f;
+            _bulletPlayerScale = 0.25f;
+            RecomputeScale();
+        }
+
         public void TriggerHitstop(float duration = 0.06f)
         {
             HitstopRemaining = Mathf.Max(HitstopRemaining, Mathf.Clamp(duration, 0f, 0.25f));

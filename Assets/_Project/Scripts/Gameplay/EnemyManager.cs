@@ -47,6 +47,7 @@ namespace BizarreBrigade.Gameplay
             public float Damage;
             public float Life;
             public GameObject View;
+            public bool ExtremeEvaded;
         }
 
         [SerializeField] private EnemyAgent enemyPrefab;
@@ -304,6 +305,7 @@ namespace BizarreBrigade.Gameplay
             target.RecoverTimer = 0f;
             if (target.Daze.IsStunned) target.Daze.Reset(target.Daze.MaxDaze);
             target.WarningKind = kind;
+            target.RedTelegraphEvaded = false;
             target.TelegraphTimer = 1.15f;
             target.LockedActionDir = (_player.transform.position - target.transform.position).sqrMagnitude > 0.01f
                 ? (_player.transform.position - target.transform.position).normalized
@@ -454,6 +456,7 @@ namespace BizarreBrigade.Gameplay
                 }
 
                 enemy.TickVisual(dt);
+                if (enemy.ContactEvadeCooldown > 0f) enemy.ContactEvadeCooldown = Mathf.Max(0f, enemy.ContactEvadeCooldown - dt);
                 if (enemy.IsTrainingDummy)
                 {
                     if (enemy.Daze.IsStunned) enemy.Daze.Tick(dt);
@@ -1155,7 +1158,7 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _activeEnemies.Count; i++)
             {
                 EnemyAgent e = _activeEnemies[i];
-                if (e.IsDead || e.IsFriendlyKind || e.WarningKind != TelegraphWarningKind.RedDodge) continue;
+                if (e.IsDead || e.IsFriendlyKind || e.WarningKind != TelegraphWarningKind.RedDodge || e.RedTelegraphEvaded) continue;
                 float r = e.Radius + radius;
                 if ((e.transform.position - origin).sqrMagnitude <= r * r) return true;
             }
@@ -1164,8 +1167,58 @@ namespace BizarreBrigade.Gameplay
             for (int i = 0; i < _enemyBullets.Count; i++)
             {
                 var b = _enemyBullets[i];
-                if (b.View != null && (b.View.transform.position - origin).sqrMagnitude <= bulletSq) return true;
+                if (!b.ExtremeEvaded && b.View != null && (b.View.transform.position - origin).sqrMagnitude <= bulletSq) return true;
             }
+            return false;
+        }
+
+        /// <summary>
+        /// Evaluates & consumes a single un-evaded threat during an active Dodge window:
+        /// 1. Un-evaded Red-flash telegraph (e.Radius + 1.65f);
+        /// 2. Un-evaded enemy bullet (1.65f);
+        /// 3. Close-range body-contact graze on approaching enemies (e.Radius + 1.05f).
+        /// </summary>
+        public bool TryConsumeExtremeEvasionThreat(Vector3 origin)
+        {
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent e = _activeEnemies[i];
+                if (e.IsDead || e.IsFriendlyKind || e.WarningKind != TelegraphWarningKind.RedDodge || e.RedTelegraphEvaded) continue;
+                float r = e.Radius + 1.65f;
+                if ((e.transform.position - origin).sqrMagnitude <= r * r)
+                {
+                    e.RedTelegraphEvaded = true;
+                    e.ContactEvadeCooldown = Mathf.Max(e.ContactEvadeCooldown, 0.35f);
+                    return true;
+                }
+            }
+
+            const float bulletSq = 1.65f * 1.65f;
+            for (int i = 0; i < _enemyBullets.Count; i++)
+            {
+                var b = _enemyBullets[i];
+                if (b.ExtremeEvaded || b.View == null) continue;
+                if ((b.View.transform.position - origin).sqrMagnitude <= bulletSq)
+                {
+                    b.ExtremeEvaded = true;
+                    _enemyBullets[i] = b;
+                    return true;
+                }
+            }
+
+            for (int i = 0; i < _activeEnemies.Count; i++)
+            {
+                EnemyAgent e = _activeEnemies[i];
+                if (e.IsDead || e.IsFriendlyKind || e.IsTrainingDummy || e.Daze.IsStunned || e.RecoverTimer > 0f || e.ContactEvadeCooldown > 0f) continue;
+                if (e.ContactDamage <= 0f || e.WarningKind == TelegraphWarningKind.RedDodge || e.WarningKind == TelegraphWarningKind.YellowParry) continue;
+                float r = e.Radius + 1.05f;
+                if ((e.transform.position - origin).sqrMagnitude <= r * r)
+                {
+                    e.ContactEvadeCooldown = 0.35f;
+                    return true;
+                }
+            }
+
             return false;
         }
 

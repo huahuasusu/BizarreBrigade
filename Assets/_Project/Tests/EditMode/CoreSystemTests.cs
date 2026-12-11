@@ -529,6 +529,9 @@ namespace BizarreBrigade.Tests.EditMode
             Assert.AreEqual(2.0f, clock.BulletTimeRemaining, 0.001f);
             clock.SetBulletTimeWindow(0.55f);
             Assert.AreEqual(0.55f, clock.BulletTimeRemaining, 0.001f);
+            clock.SetBulletTimeWindow(0.10f);
+            clock.EnsureBulletTimeAtLeast(0.35f);
+            Assert.AreEqual(0.35f, clock.BulletTimeRemaining, 0.001f);
         }
     }
 }
