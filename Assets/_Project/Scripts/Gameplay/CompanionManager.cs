@@ -774,6 +774,7 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.BumpActiveTimer <= 0f)
             {
+                comp.BumpActiveTimer = 0f;
                 comp.Velocity = Vector3.zero;
                 comp.ChainOverdriveMultiplier = 1f;
                 Vector2 nearPlayer = (Vector2)_player.transform.position + UnityEngine.Random.insideUnitCircle * 3.5f;

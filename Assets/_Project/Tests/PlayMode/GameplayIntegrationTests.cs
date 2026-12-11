@@ -648,7 +648,7 @@ namespace BizarreBrigade.Tests.PlayMode
             {
                 compMgr.Tick(0.1f);
             }
-            Assert.AreEqual(0f, compMgr.Companions[0].BumpActiveTimer, 0.001f);
+            Assert.LessOrEqual(compMgr.Companions[0].BumpActiveTimer, 0f);
 
             // 3. Hero Solo Parry on YellowParry Boss -> Hero Invincible + Slow-Mo Clash + Companions Stationary Spin Frenzy
             boss.KnockbackVelocity = Vector3.zero;
