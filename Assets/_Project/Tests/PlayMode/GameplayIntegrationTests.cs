@@ -665,7 +665,7 @@ namespace BizarreBrigade.Tests.PlayMode
 
             // Companions stayed in place and entered Cheer Frenzy immediately
             Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.1f);
-            Assert.Greater(compMgr.Companions[0].FrenzyTimer, 3.0f);
+            Assert.Greater(compMgr.Companions[0].FrenzyTimer, 1.4f);
             Assert.AreEqual(0f, compMgr.Companions[0].CooldownTimer, 0.001f);
 
             // Step clock & player through Hero Solo Parry clash -> Ends Parry Slow + Boss Recoil

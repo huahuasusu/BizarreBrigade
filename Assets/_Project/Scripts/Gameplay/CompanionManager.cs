@@ -743,8 +743,8 @@ namespace BizarreBrigade.Gameplay
         {
             if (comp == null || comp.ViewObject == null || _player == null) return;
             Vector3 pos = comp.ViewObject.transform.position;
-            comp.ViewObject.transform.localScale = Vector3.Lerp(comp.ViewObject.transform.localScale, Vector3.one * (comp.EffectiveScale * 1.14f), dt * 10f);
-            float spinDegPerSec = comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova ? 1080f : 900f;
+            comp.ViewObject.transform.localScale = Vector3.Lerp(comp.ViewObject.transform.localScale, Vector3.one * (comp.EffectiveScale * 1.18f), dt * 14f);
+            float spinDegPerSec = comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova ? 1980f : 1620f;
             comp.ViewObject.transform.Rotate(0f, 0f, spinDegPerSec * dt);
             ExecuteSpinLaunchEffect(comp, pos, dt, stationaryFrenzy: true);
         }
@@ -847,7 +847,7 @@ namespace BizarreBrigade.Gameplay
             float launchBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
             float frenzyMul = comp.FrenzyTimer > 0f ? 1.25f : 1f;
             float launchRawDmg = (comp.Config.BaseDamage * comp.StarDamageMultiplier + launchBonus) * frenzyMul * (1f + _player.Stats.Get(StatType.DamagePct));
-            float moduleDt = stationaryFrenzy ? dt * 0.45f : dt;
+            float moduleDt = stationaryFrenzy ? dt * 0.85f : dt;
             for (int i = 0; i < comp.BoundModules.Count; i++)
             {
                 var ctx = comp.BoundModules[i].Context;
@@ -867,7 +867,7 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
             {
-                float interval = stationaryFrenzy ? 0.11f : 0.060f;
+                float interval = stationaryFrenzy ? 0.068f : 0.060f;
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
@@ -879,7 +879,7 @@ namespace BizarreBrigade.Gameplay
                         FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.28f * comp.StarDamageMultiplier,
                             appliesSlow: comp.Config.Id == "comp_penguin",
                             pierce: comp.StarLevel >= 2 ? 2 : 1,
-                            speed: 9.5f,
+                            speed: 10.5f,
                             element: comp.Config.Element);
                     }
                     comp.LaunchAngleDeg += 54f;
@@ -889,8 +889,8 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
             {
-                float interval = stationaryFrenzy ? 0.065f : 0.015f;
-                float angleStep = stationaryFrenzy ? 26f : 16.2f;
+                float interval = stationaryFrenzy ? 0.036f : 0.015f;
+                float angleStep = stationaryFrenzy ? 28f : 16.2f;
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
@@ -920,13 +920,13 @@ namespace BizarreBrigade.Gameplay
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
-                    comp.LaunchEffectTimer += 0.11f;
+                    comp.LaunchEffectTimer += 0.065f;
                     FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.30f * comp.StarDamageMultiplier,
                         appliesSlow: false,
                         pierce: comp.StarLevel >= 2 ? 2 : 1,
-                        speed: 10.5f,
+                        speed: 11.2f,
                         element: comp.Config.Element);
-                    comp.LaunchAngleDeg += 34f;
+                    comp.LaunchAngleDeg += 36f;
                 }
                 return true;
             }
@@ -1361,10 +1361,10 @@ namespace BizarreBrigade.Gameplay
 
         private void HandlePlayerParrySuccess(EnemyAgent parriedTarget)
         {
-            TriggerAllCompanionsCheerFrenzy(3.2f);
+            TriggerAllCompanionsCheerFrenzy(1.65f);
         }
 
-        public void TriggerAllCompanionsCheerFrenzy(float duration = 3.2f)
+        public void TriggerAllCompanionsCheerFrenzy(float duration = 1.65f)
         {
             if (_companions.Count == 0) return;
             for (int i = 0; i < _companions.Count; i++)
