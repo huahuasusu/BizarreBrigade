@@ -635,7 +635,7 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(2, player.BulletTimeChainCount);
             Assert.IsFalse(player.IsChainStrikeReady);
 
-            // Let Bullet Time expire cleanly before testing Parry
+            // Let Bullet Time and active pinball flight expire cleanly before testing Parry
             player.TestCursorWorldPosOverride = null;
             for (int i = 0; i < 30 && clock.IsBulletTimeActive; i++)
             {
@@ -644,11 +644,17 @@ namespace BizarreBrigade.Tests.PlayMode
                 compMgr.Tick(pDt);
             }
             Assert.IsFalse(clock.IsBulletTimeActive);
+            for (int i = 0; i < 12 && compMgr.Companions[0].BumpActiveTimer > 0f; i++)
+            {
+                compMgr.Tick(0.1f);
+            }
+            Assert.AreEqual(0f, compMgr.Companions[0].BumpActiveTimer, 0.001f);
 
-            // 3. Hero Solo Parry on YellowParry Boss -> Hero Invincible + Slow-Mo Clash + Companions Cheer Frenzy (NO teleport)
+            // 3. Hero Solo Parry on YellowParry Boss -> Hero Invincible + Slow-Mo Clash + Companions Stationary Spin Frenzy
             boss.KnockbackVelocity = Vector3.zero;
             boss.transform.position = player.transform.position + Vector3.right * 3.0f;
             Vector3 comp0BeforeParry = compMgr.Companions[0].ViewObject.transform.position;
+            Vector3 comp2BeforeParry = compMgr.Companions[2].ViewObject.transform.position;
 
             boss.WarningKind = TelegraphWarningKind.YellowParry;
             boss.TelegraphTimer = 0.5f;
@@ -677,7 +683,9 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
             Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.05f);
+            Assert.Less(Vector3.Distance(comp2BeforeParry, compMgr.Companions[2].ViewObject.transform.position), 0.05f);
             Assert.Greater(Quaternion.Angle(Quaternion.identity, compMgr.Companions[0].ViewObject.transform.localRotation), 5f);
+            Assert.Greater(Quaternion.Angle(Quaternion.identity, compMgr.Companions[2].ViewObject.transform.localRotation), 5f);
             Assert.Greater(projMgr.ActiveCount, 0);
 
             yield return null;
