@@ -951,6 +951,20 @@ namespace BizarreBrigade.Tests.PlayMode
             player.ReceiveDamage(8f);
             Assert.IsTrue(player.HasCounterShotReady);
 
+            // Verify un-parameterized TryTriggerDodge dashes toward mouse cursor direction (ignoring old facing)
+            clock.Reset();
+            player.ResetActionCooldowns();
+            player.transform.position = Vector3.zero;
+            player.TestCursorWorldPosOverride = new Vector3(0f, 5f, 0f);
+            Assert.IsTrue(player.TryTriggerDodge());
+            for (int d = 0; d < 6; d++)
+            {
+                clock.Step(0.03f, out float dDt, out _);
+                player.Tick(dDt);
+            }
+            Assert.Greater(player.transform.position.y, 1.0f);
+            Assert.Less(Mathf.Abs(player.transform.position.x), 0.05f);
+
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);
             projMgr.ClearAll();

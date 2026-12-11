@@ -937,10 +937,25 @@ namespace BizarreBrigade.Gameplay
             _lastFeedbackWasDodge = true;
             _hurtFeedbackTimer = Mathf.Max(_hurtFeedbackTimer, 0.20f);
 
-            Vector2 moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
-            Vector2 dashDir = explicitDir.HasValue && explicitDir.Value.sqrMagnitude > 0.01f
-                ? explicitDir.Value.normalized
-                : (moveInput.sqrMagnitude > 0.01f ? moveInput.normalized : _facingDir);
+            Vector2 dashDir = Vector2.zero;
+            if (explicitDir.HasValue && explicitDir.Value.sqrMagnitude > 0.01f)
+            {
+                dashDir = explicitDir.Value.normalized;
+            }
+            else if (TestCursorWorldPosOverride.HasValue || Camera.main != null)
+            {
+                Vector2 toCursor = (Vector2)(ResolveCursorWorldPos() - transform.position);
+                if (toCursor.sqrMagnitude > 0.02f)
+                {
+                    dashDir = toCursor.normalized;
+                }
+            }
+
+            if (dashDir.sqrMagnitude <= 0.01f)
+            {
+                Vector2 moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+                dashDir = moveInput.sqrMagnitude > 0.01f ? moveInput.normalized : _facingDir;
+            }
             if (dashDir.sqrMagnitude <= 0.01f) dashDir = Vector2.right;
 
             UpdateFacing(dashDir.x);
