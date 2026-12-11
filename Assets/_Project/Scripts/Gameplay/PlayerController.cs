@@ -60,6 +60,7 @@ namespace BizarreBrigade.Gameplay
         public int BulletTimeChainTier => BulletTimeChainRules.EvaluateTier(BulletTimeChainCount);
         public bool IsBulletTimeChainTargeting => _chainModeActive && CombatClock != null && CombatClock.IsBulletTimeActive;
         public bool HasHoveredChainCompanion => _hoveredChainId != 0;
+        public int HoveredChainId => _hoveredChainId;
         public Vector3 HoveredChainCompanionPos => _hoveredChainPos;
         public float LandingDodgeWindowRemaining => _landingDodgeWindowTimer;
         public float ChainEdgeFlashTimer { get; private set; }

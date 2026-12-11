@@ -508,9 +508,11 @@ namespace BizarreBrigade.Tests.PlayMode
         public IEnumerator P2_ParryDodgeDazeAndChainQTE_ExecuteCleanly()
         {
             var root = new GameObject("TestP2CombatRoot");
-            root.AddComponent<SpriteRenderer>();
             root.AddComponent<VfxManager>();
-            var player = root.AddComponent<PlayerController>();
+            var playerGo = new GameObject("TestP2Player");
+            playerGo.transform.SetParent(root.transform);
+            playerGo.AddComponent<SpriteRenderer>();
+            var player = playerGo.AddComponent<PlayerController>();
             var dropMgr = root.AddComponent<DropManager>();
             var enemyMgr = root.AddComponent<EnemyManager>();
             var projMgr = root.AddComponent<ProjectileManager>();
@@ -542,7 +544,8 @@ namespace BizarreBrigade.Tests.PlayMode
             compMgr.SpawnStarterCompanion("comp_fox");
             for (int i = 0; i < compMgr.Companions.Count; i++)
             {
-                compMgr.Companions[i].ViewObject.transform.position = player.transform.position + new Vector3(-1.4f - i * 1.1f, 0.6f * (i % 2 == 0 ? 1 : -1), 0f);
+                // Keep >= 3.0u spacing (> 2.25u reticle pickRadius) so hovering a chained ally doesn't pick its neighbor
+                compMgr.Companions[i].ViewObject.transform.position = player.transform.position + new Vector3(-1.5f - i * 3.0f, 0f, 0f);
             }
 
             Assert.IsTrue(enemyMgr.TrySpawnAroundPlayer(hp: 600, speed: 2f, contactDmg: 10f, immediate: true, isBoss: true, bossName: "测试梦魇", forcePersonality: UnitPersonality.Steady));
@@ -596,6 +599,7 @@ namespace BizarreBrigade.Tests.PlayMode
             // Same companion CANNOT be chained a second time in the same chain
             player.TestCursorWorldPosOverride = compMgr.Companions[0].ViewObject.transform.position;
             player.Tick(0.01f);
+            Assert.AreNotEqual(compMgr.Companions[0].ChainId, player.HoveredChainId);
             Assert.IsFalse(player.HasHoveredChainCompanion);
 
             // Hover Companion 1 -> link count reaches 2
@@ -841,9 +845,11 @@ namespace BizarreBrigade.Tests.PlayMode
         public IEnumerator P2_DodgeCounter_RushesDirectlyToEnemyFace_OnTrigger()
         {
             var root = new GameObject("TestDodgeRushRoot");
-            root.AddComponent<SpriteRenderer>();
             root.AddComponent<VfxManager>();
-            var player = root.AddComponent<PlayerController>();
+            var playerGo = new GameObject("TestDodgeRushPlayer");
+            playerGo.transform.SetParent(root.transform);
+            playerGo.AddComponent<SpriteRenderer>();
+            var player = playerGo.AddComponent<PlayerController>();
             var enemyMgr = root.AddComponent<EnemyManager>();
             var projMgr = root.AddComponent<ProjectileManager>();
             var dropMgr = root.AddComponent<DropManager>();
