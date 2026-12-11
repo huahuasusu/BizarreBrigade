@@ -45,7 +45,7 @@ namespace BizarreBrigade.Gameplay
                 actionOnDestroy: p => { if (p != null) Destroy(p.gameObject); },
                 collectionCheck: false,
                 defaultCapacity: 64,
-                maxSize: 512);
+                maxSize: 1024);
         }
 
         public void SpawnProjectile(
@@ -59,12 +59,13 @@ namespace BizarreBrigade.Gameplay
             float speed = 14f,
             ElementType element = ElementType.Physical,
             float anomalyBuildup = 0f,
-            float anomalyProficiency = 0f)
+            float anomalyProficiency = 0f,
+            float lifetime = 2.5f)
         {
             if (projectilePrefab == null) return;
             ProjectileAgent proj = _pool.Get();
             proj.transform.position = pos;
-            proj.ResetState(dir, rawDmg, critRate, critDmg, pierce, appliesSlow, speed: speed, element: element, anomalyBuildup: anomalyBuildup, anomalyProficiency: anomalyProficiency);
+            proj.ResetState(dir, rawDmg, critRate, critDmg, pierce, appliesSlow, lifetime: lifetime, speed: speed, element: element, anomalyBuildup: anomalyBuildup, anomalyProficiency: anomalyProficiency);
             var sr = proj.GetComponent<SpriteRenderer>();
             if (sr != null)
             {

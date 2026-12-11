@@ -880,21 +880,23 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
             {
-                float interval = stationaryFrenzy ? 0.048f : 0.060f;
-                float slashStep = stationaryFrenzy ? 72f : 54f;
+                float interval = stationaryFrenzy ? 0.025f : 0.060f;
+                float slashStep = stationaryFrenzy ? 22f : 54f;
+                float slashDmgScale = stationaryFrenzy ? 0.22f : 0.35f;
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
                     comp.LaunchEffectTimer += interval;
                     SpawnSlashVfx(pos, comp.LaunchAngleDeg);
-                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * 0.35f * comp.StarDamageMultiplier, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f, comp.Config.Element, comp.StarLevel >= 2 ? 2.65f : 2.1f);
+                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * slashDmgScale * comp.StarDamageMultiplier, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f, comp.Config.Element, comp.StarLevel >= 2 ? 2.65f : 2.1f);
                     if (stationaryFrenzy)
                     {
-                        FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.28f * comp.StarDamageMultiplier,
+                        FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.24f * comp.StarDamageMultiplier,
                             appliesSlow: comp.Config.Id == "comp_penguin",
                             pierce: comp.StarLevel >= 2 ? 2 : 1,
-                            speed: 12.0f,
-                            element: comp.Config.Element);
+                            speed: 11.0f,
+                            element: comp.Config.Element,
+                            lifetime: 1.25f);
                     }
                     comp.LaunchAngleDeg += slashStep;
                 }
@@ -903,8 +905,9 @@ namespace BizarreBrigade.Gameplay
 
             if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
             {
-                float interval = stationaryFrenzy ? 0.022f : 0.015f;
-                float angleStep = stationaryFrenzy ? 42f : 16.2f;
+                float interval = stationaryFrenzy ? 0.014f : 0.015f;
+                float angleStep = stationaryFrenzy ? 15.0f : 16.2f;
+                float orbLifetime = stationaryFrenzy ? 1.55f : 2.5f;
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
@@ -914,15 +917,17 @@ namespace BizarreBrigade.Gameplay
                     FireSpinningOrb(pos, comp.LaunchAngleDeg, orbDmg,
                         appliesSlow: comp.Config.Id == "comp_snowman",
                         pierce: orbPierce,
-                        speed: 12.5f,
-                        element: comp.Config.Element);
+                        speed: 11.8f,
+                        element: comp.Config.Element,
+                        lifetime: orbLifetime);
                     if (comp.StarLevel >= 2)
                     {
                         FireSpinningOrb(pos, comp.LaunchAngleDeg + 180f, orbDmg,
                             appliesSlow: comp.Config.Id == "comp_snowman",
                             pierce: orbPierce,
-                            speed: 12.5f,
-                            element: comp.Config.Element);
+                            speed: 11.8f,
+                            element: comp.Config.Element,
+                            lifetime: orbLifetime);
                     }
                     comp.LaunchAngleDeg += angleStep;
                 }
@@ -934,13 +939,14 @@ namespace BizarreBrigade.Gameplay
                 comp.LaunchEffectTimer -= dt;
                 while (comp.LaunchEffectTimer <= 0f)
                 {
-                    comp.LaunchEffectTimer += 0.045f;
-                    FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.30f * comp.StarDamageMultiplier,
+                    comp.LaunchEffectTimer += 0.018f;
+                    FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.26f * comp.StarDamageMultiplier,
                         appliesSlow: false,
                         pierce: comp.StarLevel >= 2 ? 2 : 1,
-                        speed: 12.5f,
-                        element: comp.Config.Element);
-                    comp.LaunchAngleDeg += 48f;
+                        speed: 11.0f,
+                        element: comp.Config.Element,
+                        lifetime: 1.55f);
+                    comp.LaunchAngleDeg += 18.0f;
                 }
                 return true;
             }
@@ -998,7 +1004,7 @@ namespace BizarreBrigade.Gameplay
             Destroy(go, 0.14f);
         }
 
-        private void FireSpinningOrb(Vector3 origin, float angleDeg, float baseDmg, bool appliesSlow = false, int pierce = 1, float speed = 10.0f, ElementType element = ElementType.Ether)
+        private void FireSpinningOrb(Vector3 origin, float angleDeg, float baseDmg, bool appliesSlow = false, int pierce = 1, float speed = 10.0f, ElementType element = ElementType.Ether, float lifetime = 2.5f)
         {
             if (_projectileManager == null) return;
             float dmg = (baseDmg + _player.Stats.Get(StatType.BrigadeRangedDmg)) * (1f + _player.Stats.Get(StatType.DamagePct));
@@ -1006,7 +1012,7 @@ namespace BizarreBrigade.Gameplay
             float critDmg = _player.Stats.Get(StatType.CritDamage);
 
             float rad = angleDeg * Mathf.Deg2Rad;
-            _projectileManager.SpawnProjectile(origin, new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)), dmg, critRate, critDmg, pierce, appliesSlow, speed: speed, element: element, anomalyBuildup: 16f * _player.AnomalyBuildupMultiplier, anomalyProficiency: _player.Stats.GetByKey("anomaly_mastery"));
+            _projectileManager.SpawnProjectile(origin, new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)), dmg, critRate, critDmg, pierce, appliesSlow, speed: speed, element: element, anomalyBuildup: 16f * _player.AnomalyBuildupMultiplier, anomalyProficiency: _player.Stats.GetByKey("anomaly_mastery"), lifetime: lifetime);
         }
 
         private void TickAutonomousMovement(CompanionInstance comp, float range, float dt)

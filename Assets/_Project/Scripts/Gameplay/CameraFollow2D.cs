@@ -25,6 +25,7 @@ namespace BizarreBrigade.Gameplay
         private float _focusDuration;
         private bool _bulletTimeHold;
         private Vector3 _holdAnchorPos;
+        private Vector2 _cursorPanOffset;
 
         public void SetTarget(Transform t) => target = t;
 
@@ -102,19 +103,37 @@ namespace BizarreBrigade.Gameplay
             Vector3 followCenter = target.position;
             if (_bulletTimeHold)
             {
-                // Keep camera rock-steady under the mouse cursor during Bullet-Time chaining unless hero approaches edge
-                Vector2 delta = (Vector2)target.position - (Vector2)_holdAnchorPos;
-                if (delta.magnitude > 4.2f)
+                // Keep anchor tethered smoothly to hero while panning viewport cleanly toward mouse cursor
+                _holdAnchorPos = Vector3.Lerp(_holdAnchorPos, new Vector3(target.position.x, target.position.y, _holdAnchorPos.z), 1f - Mathf.Exp(-6.5f * udt));
+                Vector2 targetPan = Vector2.zero;
+                if (Screen.width > 1 && Screen.height > 1 && _cam != null && _cam.orthographic)
                 {
-                    _holdAnchorPos = Vector3.Lerp(_holdAnchorPos, new Vector3(target.position.x, target.position.y, _holdAnchorPos.z), 1f - Mathf.Exp(-3.5f * udt));
+                    float nx = Mathf.Clamp((Input.mousePosition.x / Screen.width) - 0.5f, -0.5f, 0.5f);
+                    float ny = Mathf.Clamp((Input.mousePosition.y / Screen.height) - 0.5f, -0.5f, 0.5f);
+                    const float deadzone = 0.06f;
+                    float ax = Mathf.Max(0f, Mathf.Abs(nx) - deadzone) / (0.5f - deadzone);
+                    float ay = Mathf.Max(0f, Mathf.Abs(ny) - deadzone) / (0.5f - deadzone);
+                    float halfH = _cam.orthographicSize;
+                    float halfW = halfH * _cam.aspect;
+                    targetPan.x = Mathf.Sign(nx) * ax * (halfW * 0.62f);
+                    targetPan.y = Mathf.Sign(ny) * ay * (halfH * 0.62f);
                 }
-                followCenter = _holdAnchorPos;
+                _cursorPanOffset = Vector2.Lerp(_cursorPanOffset, targetPan, 1f - Mathf.Exp(-8.5f * udt));
+                followCenter = _holdAnchorPos + (Vector3)_cursorPanOffset;
             }
-            else if (_focusTimer > 0f)
+            else
             {
-                _focusTimer -= udt;
-                float fRatio = Mathf.Clamp01(_focusTimer / _focusDuration);
-                followCenter = Vector3.Lerp(target.position, _focusWorldPos, 0.52f * fRatio);
+                if (_cursorPanOffset.sqrMagnitude > 0.0001f)
+                {
+                    _cursorPanOffset = Vector2.Lerp(_cursorPanOffset, Vector2.zero, 1f - Mathf.Exp(-10f * udt));
+                }
+                if (_focusTimer > 0f)
+                {
+                    _focusTimer -= udt;
+                    float fRatio = Mathf.Clamp01(_focusTimer / _focusDuration);
+                    followCenter = Vector3.Lerp(target.position, _focusWorldPos, 0.52f * fRatio);
+                }
+                followCenter += (Vector3)_cursorPanOffset;
             }
 
             Vector3 desired = new Vector3(followCenter.x, followCenter.y, -10f);
@@ -128,7 +147,7 @@ namespace BizarreBrigade.Gameplay
                 desired.y = Mathf.Clamp(desired.y, -maxY, maxY);
             }
 
-            float activeSmooth = _bulletTimeHold ? 0.55f : smoothTime;
+            float activeSmooth = _bulletTimeHold ? 0.08f : smoothTime;
             Vector3 pos = Vector3.SmoothDamp(transform.position, desired, ref _velocity, activeSmooth, Mathf.Infinity, udt);
             if (_dirKick.sqrMagnitude > 0.0001f)
             {
