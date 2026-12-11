@@ -602,6 +602,11 @@ namespace BizarreBrigade.Gameplay
                         float p = 0.35f + 0.35f * Mathf.Sin(Time.unscaledTime * 18f + comp.NoiseSeed);
                         comp.Renderer.color = Color.Lerp(Color.white, new Color(1f, 0.42f, 0.22f, 1f), p);
                     }
+                    if (comp.FrenzyTimer <= 0f && comp.BumpActiveTimer <= 0f)
+                    {
+                        comp.ViewObject.transform.localScale = Vector3.one * comp.EffectiveScale;
+                        comp.ViewObject.transform.localRotation = Quaternion.identity;
+                    }
                 }
                 else if (comp.Renderer != null && comp.Renderer.color != Color.white)
                 {
@@ -610,17 +615,19 @@ namespace BizarreBrigade.Gameplay
 
                 TickCompanionBoundModules(comp, dt);
 
-                // 1. Movement: launched pinball physics vs independent world-space AI
+                // 1. Movement & Attack: launched pinball physics vs stationary spin Frenzy vs autonomous AI
                 if (comp.BumpActiveTimer > 0f)
                 {
                     TickLaunchedCompanion(comp, dt);
                 }
+                else if (comp.FrenzyTimer > 0f)
+                {
+                    TickStationaryFrenzy(comp, dt);
+                }
                 else
                 {
                     TickAutonomousMovement(comp, range, dt);
-                    // 2. Autonomous attack only when not in launched overdrive
-                    float effectiveAspd = comp.FrenzyTimer > 0f ? brigadeAspd + 1.15f : brigadeAspd;
-                    TickAutonomousAttack(comp, range, effectiveAspd, dt);
+                    TickAutonomousAttack(comp, range, brigadeAspd, dt);
                 }
             }
         }
@@ -708,6 +715,16 @@ namespace BizarreBrigade.Gameplay
             }
         }
 
+        private void TickStationaryFrenzy(CompanionInstance comp, float dt)
+        {
+            if (comp == null || comp.ViewObject == null || _player == null) return;
+            Vector3 pos = comp.ViewObject.transform.position;
+            comp.ViewObject.transform.localScale = Vector3.Lerp(comp.ViewObject.transform.localScale, Vector3.one * (comp.EffectiveScale * 1.14f), dt * 10f);
+            float spinDegPerSec = comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova ? 1080f : 900f;
+            comp.ViewObject.transform.Rotate(0f, 0f, spinDegPerSec * dt);
+            ExecuteSpinLaunchEffect(comp, pos, dt, stationaryFrenzy: true);
+        }
+
         private void TickLaunchedCompanion(CompanionInstance comp, float dt)
         {
             if (comp == null || comp.ViewObject == null || _player == null) return;
@@ -744,60 +761,9 @@ namespace BizarreBrigade.Gameplay
                 return;
             }
 
-            bool launchHandledByModule = false;
-            float launchBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
-            float launchRawDmg = (comp.Config.BaseDamage * comp.StarDamageMultiplier + launchBonus) * (1f + _player.Stats.Get(StatType.DamagePct));
-            for (int i = 0; i < comp.BoundModules.Count; i++)
+            if (ExecuteSpinLaunchEffect(comp, pos, dt, stationaryFrenzy: false))
             {
-                var ctx = comp.BoundModules[i].Context;
-                ctx.DeltaTime = dt;
-                ctx.BaseDamage = launchRawDmg;
-                ctx.CritRate = _player.Stats.Get(StatType.CritRate);
-                ctx.CritDamage = _player.Stats.Get(StatType.CritDamage);
-                if (comp.BoundModules[i].Module.TryExecuteLaunchTick(ctx))
-                {
-                    launchHandledByModule = true;
-                }
-            }
-            if (launchHandledByModule)
-            {
-                if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash) return;
-            }
-            else if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
-            {
-                comp.LaunchEffectTimer -= dt;
-                while (comp.LaunchEffectTimer <= 0f)
-                {
-                    comp.LaunchEffectTimer += 0.060f;
-                    SpawnSlashVfx(pos, comp.LaunchAngleDeg);
-                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * 0.35f * comp.StarDamageMultiplier, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f, comp.Config.Element, comp.StarLevel >= 2 ? 2.65f : 2.1f);
-                    comp.LaunchAngleDeg += 54f;
-                }
                 return;
-            }
-            else if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
-            {
-                comp.LaunchEffectTimer -= dt;
-                while (comp.LaunchEffectTimer <= 0f)
-                {
-                    comp.LaunchEffectTimer += 0.015f;
-                    float orbDmg = comp.Config.BaseDamage * 0.26f * comp.StarDamageMultiplier;
-                    int orbPierce = (comp.Config.Id == "bm_abyss_eye" ? 3 : 1) + (comp.StarLevel >= 3 ? 1 : 0);
-                    FireSpinningOrb(pos, comp.LaunchAngleDeg, orbDmg,
-                        appliesSlow: comp.Config.Id == "comp_snowman",
-                        pierce: orbPierce,
-                        speed: 12.5f,
-                        element: comp.Config.Element);
-                    if (comp.StarLevel >= 2)
-                    {
-                        FireSpinningOrb(pos, comp.LaunchAngleDeg + 180f, orbDmg,
-                            appliesSlow: comp.Config.Id == "comp_snowman",
-                            pierce: orbPierce,
-                            speed: 12.5f,
-                            element: comp.Config.Element);
-                    }
-                    comp.LaunchAngleDeg += 16.2f;
-                }
             }
 
             // StandardBump (or ArcaneNova body collision): hit enemies along path
@@ -848,6 +814,99 @@ namespace BizarreBrigade.Gameplay
                     }
                 }
             }
+        }
+
+        private bool ExecuteSpinLaunchEffect(CompanionInstance comp, Vector3 pos, float dt, bool stationaryFrenzy)
+        {
+            bool launchHandledByModule = false;
+            float launchBonus = comp.Config.IsRanged ? _player.Stats.Get(StatType.BrigadeRangedDmg) : _player.Stats.Get(StatType.BrigadeMeleeDmg);
+            float frenzyMul = comp.FrenzyTimer > 0f ? 1.25f : 1f;
+            float launchRawDmg = (comp.Config.BaseDamage * comp.StarDamageMultiplier + launchBonus) * frenzyMul * (1f + _player.Stats.Get(StatType.DamagePct));
+            float moduleDt = stationaryFrenzy ? dt * 0.45f : dt;
+            for (int i = 0; i < comp.BoundModules.Count; i++)
+            {
+                var ctx = comp.BoundModules[i].Context;
+                ctx.DeltaTime = moduleDt;
+                ctx.BaseDamage = launchRawDmg;
+                ctx.CritRate = _player.Stats.Get(StatType.CritRate);
+                ctx.CritDamage = _player.Stats.Get(StatType.CritDamage);
+                if (comp.BoundModules[i].Module.TryExecuteLaunchTick(ctx))
+                {
+                    launchHandledByModule = true;
+                }
+            }
+            if (launchHandledByModule)
+            {
+                return stationaryFrenzy || comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash;
+            }
+
+            if (comp.Config.LaunchEffect == LaunchEffectType.WhirlwindSlash)
+            {
+                float interval = stationaryFrenzy ? 0.11f : 0.060f;
+                comp.LaunchEffectTimer -= dt;
+                while (comp.LaunchEffectTimer <= 0f)
+                {
+                    comp.LaunchEffectTimer += interval;
+                    SpawnSlashVfx(pos, comp.LaunchAngleDeg);
+                    PerformWhirlwindSlash(pos, comp.Config.BaseDamage * 0.35f * comp.StarDamageMultiplier, comp.Config.Id == "comp_penguin", comp.Config.Id == "comp_bull" ? 1.05f : 0.45f, comp.Config.Element, comp.StarLevel >= 2 ? 2.65f : 2.1f);
+                    if (stationaryFrenzy)
+                    {
+                        FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.28f * comp.StarDamageMultiplier,
+                            appliesSlow: comp.Config.Id == "comp_penguin",
+                            pierce: comp.StarLevel >= 2 ? 2 : 1,
+                            speed: 9.5f,
+                            element: comp.Config.Element);
+                    }
+                    comp.LaunchAngleDeg += 54f;
+                }
+                return true;
+            }
+
+            if (comp.Config.LaunchEffect == LaunchEffectType.ArcaneNova)
+            {
+                float interval = stationaryFrenzy ? 0.065f : 0.015f;
+                float angleStep = stationaryFrenzy ? 26f : 16.2f;
+                comp.LaunchEffectTimer -= dt;
+                while (comp.LaunchEffectTimer <= 0f)
+                {
+                    comp.LaunchEffectTimer += interval;
+                    float orbDmg = comp.Config.BaseDamage * 0.26f * comp.StarDamageMultiplier;
+                    int orbPierce = (comp.Config.Id == "bm_abyss_eye" ? 3 : 1) + (comp.StarLevel >= 3 ? 1 : 0);
+                    FireSpinningOrb(pos, comp.LaunchAngleDeg, orbDmg,
+                        appliesSlow: comp.Config.Id == "comp_snowman",
+                        pierce: orbPierce,
+                        speed: 12.5f,
+                        element: comp.Config.Element);
+                    if (comp.StarLevel >= 2)
+                    {
+                        FireSpinningOrb(pos, comp.LaunchAngleDeg + 180f, orbDmg,
+                            appliesSlow: comp.Config.Id == "comp_snowman",
+                            pierce: orbPierce,
+                            speed: 12.5f,
+                            element: comp.Config.Element);
+                    }
+                    comp.LaunchAngleDeg += angleStep;
+                }
+                return stationaryFrenzy;
+            }
+
+            if (stationaryFrenzy)
+            {
+                comp.LaunchEffectTimer -= dt;
+                while (comp.LaunchEffectTimer <= 0f)
+                {
+                    comp.LaunchEffectTimer += 0.11f;
+                    FireSpinningOrb(pos, comp.LaunchAngleDeg, comp.Config.BaseDamage * 0.30f * comp.StarDamageMultiplier,
+                        appliesSlow: false,
+                        pierce: comp.StarLevel >= 2 ? 2 : 1,
+                        speed: 10.5f,
+                        element: comp.Config.Element);
+                    comp.LaunchAngleDeg += 34f;
+                }
+                return true;
+            }
+
+            return false;
         }
 
         private void PerformWhirlwindSlash(Vector3 center, float baseDmg, bool appliesSlow = false, float knockback = 0.45f, ElementType element = ElementType.Physical, float slashRadius = 2.1f)
@@ -1277,10 +1336,10 @@ namespace BizarreBrigade.Gameplay
 
         private void HandlePlayerParrySuccess(EnemyAgent parriedTarget)
         {
-            TriggerAllCompanionsCheerFrenzy(4.2f);
+            TriggerAllCompanionsCheerFrenzy(3.2f);
         }
 
-        public void TriggerAllCompanionsCheerFrenzy(float duration = 4.2f)
+        public void TriggerAllCompanionsCheerFrenzy(float duration = 3.2f)
         {
             if (_companions.Count == 0) return;
             for (int i = 0; i < _companions.Count; i++)
@@ -1289,11 +1348,13 @@ namespace BizarreBrigade.Gameplay
                 if (comp == null || comp.ViewObject == null) continue;
                 comp.FrenzyTimer = Mathf.Max(comp.FrenzyTimer, duration);
                 comp.CooldownTimer = 0f;
+                comp.LaunchEffectTimer = 0f;
+                comp.LaunchAngleDeg = i * 45f;
                 Vector3 pos = comp.ViewObject.transform.position;
                 VfxManager.Instance?.SpawnBurst(pos, new Color(1f, 0.45f, 0.22f), 6);
                 if (i < 3)
                 {
-                    FloatingTextManager.Instance?.SpawnText(pos + Vector3.up * 0.65f, "狂暴欢呼!", new Color(1f, 0.56f, 0.22f), isBig: false);
+                    FloatingTextManager.Instance?.SpawnText(pos + Vector3.up * 0.65f, "旋风狂暴!", new Color(1f, 0.56f, 0.22f), isBig: false);
                 }
             }
         }

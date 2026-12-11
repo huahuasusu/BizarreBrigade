@@ -13,6 +13,8 @@ namespace BizarreBrigade.Gameplay
         private ObjectPool<ProjectileAgent> _pool;
         private EnemyManager _enemyManager;
 
+        public int ActiveCount => _active.Count;
+
         public void Initialize(EnemyManager enemyManager)
         {
             _enemyManager = enemyManager;

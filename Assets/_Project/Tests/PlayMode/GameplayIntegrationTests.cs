@@ -658,6 +658,8 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.AreEqual(0f, compMgr.Companions[0].CooldownTimer, 0.001f);
 
             // Step clock & player through Hero Solo Parry clash -> Ends Parry Slow + Boss Recoil
+            // Meanwhile Frenzy companions spin in place & fire barrage
+            projMgr.ClearAll();
             float dazeOnOpen = boss.Daze.CurrentDaze;
             for (int step = 0; step < 80 && clock.IsParrySlowActive; step++)
             {
@@ -669,6 +671,9 @@ namespace BizarreBrigade.Tests.PlayMode
             Assert.IsFalse(clock.IsParrySlowActive);
             Assert.Greater(boss.Daze.CurrentDaze, dazeOnOpen);
             Assert.Greater(boss.KnockbackVelocity.sqrMagnitude, 0f);
+            Assert.Less(Vector3.Distance(comp0BeforeParry, compMgr.Companions[0].ViewObject.transform.position), 0.05f);
+            Assert.Greater(Quaternion.Angle(Quaternion.identity, compMgr.Companions[0].ViewObject.transform.localRotation), 5f);
+            Assert.Greater(projMgr.ActiveCount, 0);
 
             yield return null;
             enemyMgr.ClearAll(dropLoot: false);
